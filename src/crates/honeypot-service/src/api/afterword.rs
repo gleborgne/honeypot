@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use honeypot_core::projection::{TaskRecord, lanes};
 use honeypot_core::{AgentRef, ExecutionEvent, ExecutionId, ExecutionStatus, TaskEvent, TaskId};
-use honeypot_engine::messages::SentMessage;
+use honeypot_engine::messages::{Sending, SentMessage};
 use honeypot_engine::{EngineError, Left};
 use honeypot_harness::UserMessage;
 
@@ -22,16 +22,17 @@ pub(super) async fn write_to(
     execution: &ExecutionId,
     agent: &str,
     message: UserMessage,
-    hold: bool,
+    sending: impl Into<Sending>,
 ) -> ApiResult<SentMessage> {
-    if let Some(sent) = write_live(core, execution, agent, &message, hold)? {
+    let sending = sending.into();
+    if let Some(sent) = write_live(core, execution, agent, &message, &sending)? {
         return Ok(sent);
     }
     let exec = run_of(core, execution)?;
     // Neither a launch, a resume, a close nor a deletion of the task meanwhile.
     let runtime = core.task(&exec.task)?;
     let _gate = runtime.gate.lock().await;
-    write_holding(core, execution, agent, message, hold).await
+    write_holding(core, execution, agent, message, sending).await
 }
 
 fn run_of(core: &Core, execution: &ExecutionId) -> ApiResult<ExecRef> {
@@ -46,11 +47,11 @@ fn write_live(
     execution: &ExecutionId,
     agent: &str,
     message: &UserMessage,
-    hold: bool,
+    sending: &Sending,
 ) -> ApiResult<Option<SentMessage>> {
     let sent = core
         .engine
-        .send_message(execution, agent, message.clone(), hold);
+        .send_message(execution, agent, message.clone(), sending.clone());
     match sent {
         Err(
             EngineError::UnknownExecution(_)
@@ -71,9 +72,10 @@ pub(super) async fn write_holding(
     execution: &ExecutionId,
     agent: &str,
     message: UserMessage,
-    hold: bool,
+    sending: impl Into<Sending>,
 ) -> ApiResult<SentMessage> {
-    if let Some(sent) = write_live(core, execution, agent, &message, hold)? {
+    let sending = sending.into();
+    if let Some(sent) = write_live(core, execution, agent, &message, &sending)? {
         return Ok(sent);
     }
     let exec = run_of(core, execution)?;
@@ -82,7 +84,7 @@ pub(super) async fn write_holding(
         .tasks
         .get(&exec.task)
         .ok_or_else(|| unknown_task(&exec.task))?;
-    let sent = write_to_quiet(core, execution, &exec, record, agent, message, hold).await?;
+    let sent = write_to_quiet(core, execution, &exec, record, agent, message, sending).await?;
     // Only once the message is sent: a refused one leaves the task closed.
     if record.is_closed() {
         core.append_task(&exec.task, TaskEvent::TaskReopened)?;
@@ -99,18 +101,21 @@ pub(super) async fn write_to_quiet(
     record: &TaskRecord,
     agent: &str,
     message: UserMessage,
-    hold: bool,
+    sending: impl Into<Sending>,
 ) -> ApiResult<SentMessage> {
+    let sending = sending.into();
     if core.exec_status(execution) == Some(ExecutionStatus::Interrupted) {
         check_not_review(exec)?;
         let engine = core.engine.clone();
         let (id, folder) = (execution.clone(), exec.folder.clone());
         let (to, text) = (agent.to_owned(), message.clone());
+        let known = sending.id.clone();
         // It reads the journal of the run.
-        let left =
-            tokio::task::spawn_blocking(move || engine.leave_message(&id, &folder, &to, &text))
-                .await
-                .map_err(ApiError::internal)??;
+        let left = tokio::task::spawn_blocking(move || {
+            engine.leave_message(&id, &folder, &to, &text, known.as_deref())
+        })
+        .await
+        .map_err(ApiError::internal)??;
         match left {
             Left::ForResume(sent) => {
                 resume_locked(core, execution, exec, record).await?;
@@ -132,7 +137,7 @@ pub(super) async fn write_to_quiet(
             task,
             agent,
             message,
-            hold,
+            sending,
         )
         .await?;
     // Its journal grows again.

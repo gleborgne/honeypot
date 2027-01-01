@@ -116,4 +116,6 @@ pub struct OutgoingMessage {
     /// Wait for the end of the running turn, even when the harness could read it at once. A
     /// message that waits can be edited, taken back or sent now ([`ConversationClient`]).
     pub hold: bool,
+    /// The same message sent again with the same id is done once ([`honeypot_core::sent`]).
+    pub id: Option<String>,
 }

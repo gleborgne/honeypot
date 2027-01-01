@@ -10,6 +10,7 @@ use honeypot_core::{
 use honeypot_store::TaskLayout;
 
 use crate::error::EngineError;
+use crate::messages::AnswerOrigin;
 use crate::scheduler::QuotaKey;
 use crate::sync::lock;
 use crate::tools::{AgentId, AgentInfo};
@@ -46,7 +47,7 @@ impl Engine {
             Actor::Human,
             None,
             ReviewWords::default(),
-            None,
+            AnswerOrigin::default(),
         )
     }
 
@@ -59,20 +60,20 @@ impl Engine {
         answer: HumanAnswer,
         words: ReviewWords,
     ) -> Result<(), EngineError> {
-        self.answer_gate_from(execution, request, answer, words, None)
+        self.answer_gate_from(execution, request, answer, words, AnswerOrigin::default())
     }
 
-    /// The same, from a paired phone when `device` is set: the journal says which one.
+    /// The same, from a paired phone or with the id of a message: the journal says which one.
     pub fn answer_gate_from(
         &self,
         execution: &ExecutionId,
         request: &RequestId,
         answer: HumanAnswer,
         words: ReviewWords,
-        device: Option<DeviceRef>,
+        from: impl Into<AnswerOrigin>,
     ) -> Result<(), EngineError> {
         self.live(execution)?
-            .answer_human(request, answer, Actor::Human, None, words, device)
+            .answer_human(request, answer, Actor::Human, None, words, from.into())
     }
 
     /// An agent of a run starts a point, or finished it: keeps the code as it is now, to show
@@ -110,7 +111,7 @@ impl Engine {
             Actor::Concierge,
             Some(source),
             ReviewWords::default(),
-            None,
+            AnswerOrigin::default(),
         )
     }
 

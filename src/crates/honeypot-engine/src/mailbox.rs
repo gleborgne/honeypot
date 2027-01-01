@@ -85,6 +85,22 @@ impl Mailbox {
         Ok(())
     }
 
+    /// A message the journal has already, and nobody read: it goes now, once.
+    pub fn push_again(&self, message: InboxMessage) -> Result<(), EngineError> {
+        {
+            let mut state = lock(&self.state);
+            if state.closed {
+                return Err(EngineError::AgentNotRunning(self.agent.clone()));
+            }
+            match state.waiting.iter_mut().find(|m| m.id == message.id) {
+                Some(known) => known.hold = message.hold,
+                None => state.waiting.push(message),
+            }
+        }
+        self.news.notify_one();
+        Ok(())
+    }
+
     /// Changes the text of a waiting message, once `journal` has written it.
     pub fn edit(
         &self,

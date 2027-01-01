@@ -79,10 +79,11 @@ pub enum HumanAnswer {
 }
 
 /// When a human message reaches the agent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MessageDelivery {
     /// Sent to the session at once (between turns, or mid-turn when the harness takes it).
+    #[default]
     Immediate,
     /// The harness cannot take input during a turn: sent when the running turn ends.
     NextTurn,

@@ -16,23 +16,22 @@ use super::Engine;
 use super::ctx::ExecutionCtx;
 use crate::error::EngineError;
 use crate::mailbox::{InboxMessage, Mailbox};
-use crate::messages::{self, SentMessage, SessionInfo};
+use crate::messages::{self, Sending, SentMessage, SessionInfo};
 use crate::tools::{AgentId, AgentStatus};
 use crate::turns::{check_change, wanted};
 
 impl Engine {
     /// Sends a message from the human to `agent` (its id, `dev-1`) of a live execution.
-    /// `hold`: it waits for the end of the running turn, even when the harness could take it
-    /// at once. Fails when the agent has no session (queued or finished).
+    /// Fails when the agent has no session (queued or finished).
     pub fn send_message(
         &self,
         execution: &ExecutionId,
         agent: &str,
         message: UserMessage,
-        hold: bool,
+        sending: impl Into<Sending>,
     ) -> Result<SentMessage, EngineError> {
         self.live(execution)?
-            .send_human_message(agent, message, Actor::Human, hold)
+            .send_human_message(agent, message, Actor::Human, sending.into())
     }
 
     /// A message whose reception matters: `id` is chosen by the caller, who wrote it down first.
@@ -45,8 +44,12 @@ impl Engine {
         id: String,
         text: String,
     ) -> Result<SentMessage, EngineError> {
+        let sending = Sending {
+            hold: false,
+            id: Some(id),
+        };
         self.live(execution)?
-            .send_as(agent, text.into(), Actor::Human, false, Some(id))
+            .send_as(agent, text.into(), Actor::Human, sending, true)
     }
 
     /// The same, from the concierge of the task. The agent is told who writes.
@@ -57,7 +60,7 @@ impl Engine {
         text: String,
     ) -> Result<SentMessage, EngineError> {
         self.live(execution)?
-            .send_human_message(agent, text.into(), Actor::Concierge, false)
+            .send_human_message(agent, text.into(), Actor::Concierge, false.into())
     }
 
     /// Changes the text of a message the agent has not read yet.
@@ -194,19 +197,19 @@ impl ExecutionCtx {
         agent: &str,
         message: UserMessage,
         by: Actor,
-        hold: bool,
+        sending: Sending,
     ) -> Result<SentMessage, EngineError> {
-        self.send_as(agent, message, by, hold, None)
+        self.send_as(agent, message, by, sending, false)
     }
 
-    /// `tracked`: the id of a message whose exact reception is journaled.
+    /// `tracked`: the exact reception of the message is journaled.
     fn send_as(
         &self,
         agent: &str,
         message: UserMessage,
         by: Actor,
-        hold: bool,
-        tracked: Option<String>,
+        sending: Sending,
+        tracked: bool,
     ) -> Result<SentMessage, EngineError> {
         let (step, inbox) = self.writable(agent)?;
         let live = self
@@ -214,14 +217,16 @@ impl ExecutionCtx {
             .flatten()
             .ok_or_else(|| EngineError::AgentNotRunning(agent.to_owned()))?;
         messages::validate(&message, live.accepts_images)?;
-        let (delivery, hold) = live.delivery(&inbox, hold);
+        let (delivery, hold) = live.delivery(&inbox, sending.hold);
         // One the harness cannot take now waits like any other.
-        let at_once = tracked.is_some() && delivery == MessageDelivery::Immediate;
+        let at_once = tracked && delivery == MessageDelivery::Immediate;
         let delivery = match at_once {
             true => MessageDelivery::NextTurn,
             false => delivery,
         };
-        let id = tracked.unwrap_or_else(messages::new_message_id);
+        let again = (sending.id.as_ref())
+            .is_some_and(|id| self.journal.with_state(|s| s.sent.contains(id)));
+        let id = sending.id.unwrap_or_else(messages::new_message_id);
         let dir = self.folder.run_attachments(&self.id);
         let attachments = messages::store_attachments(&dir, &id, &message.images)?;
         let event = ExecutionEvent::HumanMessage {
@@ -242,7 +247,10 @@ impl ExecutionCtx {
             hold,
             tracked: at_once,
         };
-        inbox.push(sent, || self.append(event))?;
+        match again {
+            true => inbox.push_again(sent)?,
+            false => inbox.push(sent, || self.append(event))?,
+        }
         Ok(SentMessage {
             id,
             delivery,

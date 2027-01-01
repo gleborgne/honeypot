@@ -46,7 +46,16 @@ impl Once {
     ///
     /// `print`: what the call does, and with what. A key already used for something else is
     /// refused.
-    pub async fn run<F>(&self, device: &str, key: &str, print: &str, work: F) -> Answer<Value>
+    ///
+    /// `lasting`: the service knows the key too. A call that may have been done is then asked again.
+    pub async fn run<F>(
+        &self,
+        device: &str,
+        key: &str,
+        print: &str,
+        lasting: bool,
+        work: F,
+    ) -> Answer<Value>
     where
         F: Future<Output = Answer<Value>> + Send + 'static,
     {
@@ -72,7 +81,7 @@ impl Once {
                         let done = tokio::spawn(work)
                             .await
                             .unwrap_or_else(|panic| Err(Refusal::internal(&panic)));
-                        once.state().end(id, &done);
+                        once.state().end(id, lasting, &done);
                         let _ = tell.send(Some(done));
                     });
                     outcome
@@ -88,11 +97,12 @@ impl Once {
 }
 
 impl State {
-    fn end(&mut self, id: Id, done: &Answer<Value>) {
+    fn end(&mut self, id: Id, lasting: bool, done: &Answer<Value>) {
         // Nobody knows how a call that was not confirmed ended, and the pictures of one that was
         // partly sent are there: the same key must not do it again.
-        let nothing_done =
-            |refusal: &Refusal| ![NOT_CONFIRMED, PARTLY_SENT].contains(&refusal.code.as_str());
+        let nothing_done = |refusal: &Refusal| {
+            lasting || ![NOT_CONFIRMED, PARTLY_SENT].contains(&refusal.code.as_str())
+        };
         if done.as_ref().is_err_and(nothing_done) {
             self.calls.remove(&id);
             return;
@@ -126,23 +136,27 @@ mod tests {
     async fn the_same_key_does_it_once_even_at_the_same_time() {
         let (once, done) = (Once::default(), Arc::new(AtomicU32::new(0)));
         let (a, b) = tokio::join!(
-            once.run("d", "k", "message", count(&done)),
-            once.run("d", "k", "message", count(&done)),
+            once.run("d", "k", "message", false, count(&done)),
+            once.run("d", "k", "message", false, count(&done)),
         );
         assert_eq!((a, b), (Ok(Value::from(1)), Ok(Value::from(1))));
-        let later = once.run("d", "k", "message", count(&done)).await;
+        let later = once.run("d", "k", "message", false, count(&done)).await;
         assert_eq!(later, Ok(Value::from(1)));
-        let other = once.run("other phone", "k", "message", count(&done)).await;
+        let other = once
+            .run("other phone", "k", "message", false, count(&done))
+            .await;
         assert_eq!(other, Ok(Value::from(2)));
     }
 
     #[tokio::test]
     async fn a_key_belongs_to_what_it_was_used_for() {
         let (once, done) = (Once::default(), Arc::new(AtomicU32::new(0)));
-        let first = once.run("d", "k", "chat a: hello", count(&done)).await;
+        let first = once
+            .run("d", "k", "chat a: hello", false, count(&done))
+            .await;
         assert_eq!(first, Ok(Value::from(1)));
         for other in ["chat a: goodbye", "chat b: hello"] {
-            let refused = once.run("d", "k", other, count(&done)).await;
+            let refused = once.run("d", "k", other, false, count(&done)).await;
             assert_eq!(refused, Err(Refusal::conflict("key_reused")), "{other}");
         }
         assert_eq!(done.load(Ordering::SeqCst), 1);
@@ -159,7 +173,7 @@ mod tests {
                     let _ = wait.await;
                     count(&done).await
                 };
-                once.run("d", "slow", "m", work).await
+                once.run("d", "slow", "m", false, work).await
             }
         });
         while once.state().calls.is_empty() {
@@ -167,11 +181,13 @@ mod tests {
         }
         for n in 0..=KEPT {
             let key = format!("k{n}");
-            let quick = once.run("d", &key, "m", async { Ok(Value::Null) }).await;
+            let quick = once
+                .run("d", &key, "m", false, async { Ok(Value::Null) })
+                .await;
             assert_eq!(quick, Ok(Value::Null));
         }
         assert_eq!(once.state().finished.len(), KEPT);
-        let again = once.run("d", "slow", "m", count(&done));
+        let again = once.run("d", "slow", "m", false, count(&done));
         let _ = go.send(());
         assert_eq!(again.await, Ok(Value::from(1)));
         assert_eq!(slow.await.expect("ended"), Ok(Value::from(1)));
@@ -180,13 +196,13 @@ mod tests {
     #[tokio::test]
     async fn a_phone_that_hangs_up_does_not_stop_the_work() {
         let (once, done) = (Once::default(), Arc::new(AtomicU32::new(0)));
-        let call = once.run("d", "k", "message", count(&done));
+        let call = once.run("d", "k", "message", false, count(&done));
         assert!(
             tokio::time::timeout(Duration::from_millis(1), call)
                 .await
                 .is_err()
         );
-        let again = once.run("d", "k", "message", count(&done)).await;
+        let again = once.run("d", "k", "message", false, count(&done)).await;
         assert_eq!(again, Ok(Value::from(1)));
     }
 
@@ -194,11 +210,11 @@ mod tests {
     async fn a_refused_or_broken_call_can_be_tried_again() {
         let once = Once::default();
         let refused = once
-            .run("d", "k", "m", async { Err(Refusal::service_down()) })
+            .run("d", "k", "m", false, async { Err(Refusal::service_down()) })
             .await;
         assert_eq!(refused, Err(Refusal::service_down()));
         let broken = once
-            .run("d", "k", "m", async { panic!("on purpose") })
+            .run("d", "k", "m", false, async { panic!("on purpose") })
             .await;
         assert!(broken.is_err_and(|r| r.code == "internal"));
         let (calls, finished) = {
@@ -208,7 +224,7 @@ mod tests {
         assert_eq!((calls, finished), (0, 0), "a refusal leaves nothing behind");
         // With a yes this time: another body.
         let good = once
-            .run("d", "k", "m confirmed", async { Ok(Value::Null) })
+            .run("d", "k", "m confirmed", false, async { Ok(Value::Null) })
             .await;
         assert_eq!(good, Ok(Value::Null));
     }
@@ -219,10 +235,24 @@ mod tests {
             let (once, done) = (Once::default(), Arc::new(AtomicU32::new(0)));
             let lost = Refusal::conflict(code);
             let first = lost.clone();
-            let refused = once.run("d", "k", "m", async { Err(first) }).await;
+            let refused = once.run("d", "k", "m", false, async { Err(first) }).await;
             assert_eq!(refused, Err(lost.clone()));
-            assert_eq!(once.run("d", "k", "m", count(&done)).await, Err(lost));
+            assert_eq!(
+                once.run("d", "k", "m", false, count(&done)).await,
+                Err(lost)
+            );
             assert_eq!(done.load(Ordering::SeqCst), 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_key_the_service_knows_may_ask_again() {
+        for code in [NOT_CONFIRMED, PARTLY_SENT] {
+            let (once, done) = (Once::default(), Arc::new(AtomicU32::new(0)));
+            let lost = async move { Err(Refusal::conflict(code)) };
+            assert!(once.run("d", "k", "m", true, lost).await.is_err());
+            let again = once.run("d", "k", "m", true, count(&done)).await;
+            assert_eq!(again, Ok(Value::from(1)));
         }
     }
 
@@ -230,7 +260,9 @@ mod tests {
     async fn a_key_is_needed() {
         let once = Once::default();
         for key in ["", "  ", &"k".repeat(101)] {
-            let refused = once.run("d", key, "m", async { Ok(Value::Null) }).await;
+            let refused = once
+                .run("d", key, "m", false, async { Ok(Value::Null) })
+                .await;
             assert_eq!(refused, Err(Refusal::bad_request()));
         }
     }

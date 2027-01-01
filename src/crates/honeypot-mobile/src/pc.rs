@@ -329,6 +329,7 @@ mod tests {
             text: "too late".into(),
             images: Vec::new(),
             hold: false,
+            id: None,
         }
     }
 

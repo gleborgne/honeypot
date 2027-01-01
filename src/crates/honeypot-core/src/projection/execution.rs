@@ -5,7 +5,7 @@ mod records;
 pub use agent::AgentTrack;
 pub use records::{ArtifactRecord, CheckpointRecord, RestoreRecord};
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -86,6 +86,9 @@ pub struct ExecutionState {
     #[serde(default)]
     pub team: TeamSeen,
     pub requests: BTreeMap<String, super::requests::RequestHistory>,
+    /// The ids of what the human wrote: see [`crate::sent`].
+    #[serde(default)]
+    pub sent: BTreeSet<String>,
     /// An agent went back to work after the end of the run, last at this time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resumed_at: Option<Timestamp>,
@@ -243,6 +246,7 @@ impl Default for ExecutionState {
             tokens: Tokens::default(),
             work: WorkSeen::default(),
             team: TeamSeen::default(),
+            sent: BTreeSet::new(),
             requests: BTreeMap::new(),
             resumed_at: None,
         }
@@ -446,8 +450,8 @@ impl Projection for ExecutionState {
     type Event = ExecutionEvent;
     /// Version 14: what happens to the team. Version 15: the points worked on in another folder,
     /// and the checks without the arguments of their commands. Version 16: the files written since
-    /// the last tests of an agent, their whole path, and the agents a call waits for.
-    const STATE_VERSION: u32 = 18;
+    /// the last tests of an agent, their whole path, and the agents a call waits for. Version 19: what the human wrote.
+    const STATE_VERSION: u32 = 19;
 
     fn apply(&mut self, envelope: &EventEnvelope<ExecutionEvent>) {
         let ts = envelope.ts;
@@ -456,6 +460,9 @@ impl Projection for ExecutionState {
         self.last_seq = seq;
         self.tokens.apply(&envelope.event);
         super::requests::fold(&mut self.requests, envelope);
+        if let Some(id) = crate::sent::sent_in_run(&envelope.event) {
+            self.sent.insert(id.to_owned());
+        }
         match &envelope.event {
             ExecutionEvent::Started {
                 task,

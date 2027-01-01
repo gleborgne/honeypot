@@ -47,6 +47,7 @@ pub mod review_guide;
 pub mod roles;
 pub mod runs_on;
 pub mod sections;
+pub mod sent;
 pub mod session;
 pub mod stall;
 pub mod status;

@@ -180,6 +180,7 @@ impl Composer {
             text,
             images: self.images.clone(),
             hold: false,
+            id: None,
         })
     }
 }

@@ -9,14 +9,16 @@
 
 use std::path::Path;
 
+use honeypot_core::answered::DeviceRef;
 use honeypot_core::{
-    AccountRef, Actor, AnswerSource, Attachment, ContextUse, HumanAnswer, MessageDelivery,
-    SessionControls, SessionSettings, SourceKind,
+    AccountRef, Actor, AnswerSource, Attachment, ContextUse, EventEnvelope, ExecutionEvent,
+    HumanAnswer, MessageDelivery, SessionControls, SessionSettings, SourceKind,
 };
 use honeypot_harness::{IMAGE_MEDIA_TYPES, ImageInput, MidTurn, UserMessage, pictures};
 use serde::{Deserialize, Serialize};
 
 use crate::error::EngineError;
+use crate::unread::Sent;
 
 /// What the human reads when a harness would only allow `tool` for good.
 pub(crate) fn only_for_good(tool: &str) -> String {
@@ -29,6 +31,44 @@ pub const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 pub const MAX_IMAGES: usize = 4;
 /// Longest tool output kept in the journal, in bytes of JSON; longer ones are cut.
 pub const MAX_TOOL_OUTPUT_BYTES: usize = 16 * 1024;
+
+/// How a message of the human goes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Sending {
+    /// It waits for the end of the running turn, even when the harness could take it at once.
+    pub hold: bool,
+    /// Chosen by the client ([`honeypot_core::sent`]). One the journal knows already is not
+    /// written again: the message goes to its agent, which never had it. The caller makes sure of
+    /// that ([`waits`]).
+    pub id: Option<String>,
+}
+
+impl From<bool> for Sending {
+    fn from(hold: bool) -> Self {
+        Self { hold, id: None }
+    }
+}
+
+/// Who answers for the human: the phone it comes from, and the message that is the answer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AnswerOrigin {
+    pub device: Option<DeviceRef>,
+    pub message: Option<String>,
+}
+
+impl From<Option<DeviceRef>> for AnswerOrigin {
+    fn from(device: Option<DeviceRef>) -> Self {
+        Self {
+            device,
+            message: None,
+        }
+    }
+}
+
+/// Whether the journal says that `agent` never got the message `id`.
+pub fn waits(events: &[EventEnvelope<ExecutionEvent>], agent: &str, id: &str) -> bool {
+    Sent::of(events, agent).waits(id)
+}
 
 /// What [`crate::Engine::send_message`] reports.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

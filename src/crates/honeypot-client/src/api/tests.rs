@@ -720,6 +720,7 @@ fn message_body_sends_images_in_base64() {
             bytes: b"abc".to_vec(),
         }],
         hold: false,
+        id: None,
     };
     assert_eq!(
         message_body(&message),

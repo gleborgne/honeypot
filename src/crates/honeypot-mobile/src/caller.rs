@@ -11,6 +11,7 @@ use axum::response::IntoResponse;
 use honeypot_client::{ClientError, ClientResult};
 use honeypot_core::answered::DeviceRef;
 use honeypot_core::mobile::MobileDevice;
+use honeypot_core::sent::is_message_id;
 use honeypot_i18n::use_locale_here;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -126,13 +127,42 @@ impl Caller {
         key: &str,
         work: impl FnOnce(&Pc<'_>) -> Answer<T> + Send + 'static,
     ) -> Answer<Value> {
+        self.once(what, print, key, false, work).await
+    }
+
+    /// [`Self::act_once`] for a message whose key goes down to the service, which writes it in its
+    /// journal: when nobody knows how the call ended, the same key may ask again.
+    pub async fn act_lasting<T: Serialize + Send + 'static>(
+        &self,
+        what: &str,
+        print: &str,
+        key: &str,
+        work: impl FnOnce(&Pc<'_>) -> Answer<T> + Send + 'static,
+    ) -> Answer<Value> {
+        self.once(what, print, key, is_message_id(key), work).await
+    }
+
+    async fn once<T: Serialize + Send + 'static>(
+        &self,
+        what: &str,
+        print: &str,
+        key: &str,
+        lasting: bool,
+        work: impl FnOnce(&Pc<'_>) -> Answer<T> + Send + 'static,
+    ) -> Answer<Value> {
         let caller = self.clone();
         let call = async move {
             let done = caller.act(work).await?;
             serde_json::to_value(done).map_err(|error| Refusal::internal(&error))
         };
         (self.gateway.0.once)
-            .run(&self.device.id, key, &format!("{what} {print}"), call)
+            .run(
+                &self.device.id,
+                key,
+                &format!("{what} {print}"),
+                lasting,
+                call,
+            )
             .await
     }
 }

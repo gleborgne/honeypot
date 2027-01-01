@@ -182,6 +182,38 @@ describe('a message of which only the pictures arrived', () => {
   });
 });
 
+describe('a message whose answer is lost', () => {
+  const write = async (answers: Route[]) => {
+    let call = 0;
+    const { sent } = open('#/tasks/t1/thread', { 'POST /api/tasks/t1/messages': () => answers[call++] });
+    const box = await screen.findByRole<HTMLTextAreaElement>('textbox');
+    fireEvent.change(box, { target: { value: 'hello' } });
+    fireEvent.submit(box.closest('form')!);
+    return { box, keys: () => writes(sent).map((one) => (one.body as { key: string }).key) };
+  };
+
+  it('is sent again with the same key, without a word', async () => {
+    const { box, keys } = await write(['offline', refusal(409, 'not_confirmed', 'Not confirmed.')]);
+    await waitFor(() => expect(keys()).toHaveLength(3));
+    await waitFor(() => expect(box.value).toBe(''));
+    expect(new Set(keys()).size).toBe(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('is said not to have gone after two more tries', async () => {
+    const { box, keys } = await write(['offline', 'offline', 'offline']);
+    await screen.findByRole('alert');
+    expect(keys()).toHaveLength(3);
+    expect(box.value).toBe('hello');
+  });
+
+  it('is not sent again when the PC refuses it', async () => {
+    const { keys } = await write([refusal(409, 'nobody_to_write_to', 'Nobody.')]);
+    await screen.findByRole('alert');
+    expect(keys()).toHaveLength(1);
+  });
+});
+
 describe('what is promised after no answer', () => {
   it('is nothing that a restart of the PC would break', () => {
     expect(strings.en['write.not_sent_offline']).toMatch(/PC restarted.*check/);

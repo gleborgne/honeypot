@@ -179,6 +179,7 @@ impl Journal {
                 by: Actor::Human,
                 source: None,
                 device: None,
+                message: None,
             },
         );
     }

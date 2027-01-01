@@ -659,7 +659,7 @@ async fn write_to_task(
     let (what, key) = (format!("task {id}"), body.key.clone());
     let id = id.as_str().into();
     caller
-        .act_once(&what, &print, &key, move |pc| thread::write(pc, &id, body))
+        .act_lasting(&what, &print, &key, move |pc| thread::write(pc, &id, body))
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -673,7 +673,7 @@ async fn write_to_agent(
     let key = body.key.clone();
     let (id, agent) = (id.as_str().into(), agents::named(&execution, agent));
     caller
-        .act_once(&what, &print, &key, move |pc| {
+        .act_lasting(&what, &print, &key, move |pc| {
             agents::write(pc, &id, &agent, body)
         })
         .await?;
@@ -699,7 +699,7 @@ async fn write_to_chat(
     let (what, key) = (format!("chat {id}"), body.key.clone());
     let id = id.as_str().into();
     caller
-        .act_once(&what, &print, &key, move |pc| chat::write(pc, &id, body))
+        .act_lasting(&what, &print, &key, move |pc| chat::write(pc, &id, body))
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

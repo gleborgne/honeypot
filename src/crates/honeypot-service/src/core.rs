@@ -105,6 +105,8 @@ pub struct Core {
     /// The versions of the code the reviews showed.
     pub(crate) issued: Issued,
     pub(crate) update: Mutex<UpdateDesk>,
+    /// What the human is writing now, by the id the client gave it.
+    pub(crate) turns: crate::api::Turns,
 }
 
 fn load_catalog(root: &Path) -> Catalog {

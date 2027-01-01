@@ -201,6 +201,7 @@ fn kanban_mapping_follows_spec_section_8() {
                 by: Actor::Human,
                 source: None,
                 device: None,
+                message: None,
             },
             ExecutionEvent::StatusChanged {
                 status: ExecutionStatus::Succeeded,

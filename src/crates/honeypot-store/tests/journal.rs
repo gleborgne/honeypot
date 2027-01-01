@@ -79,6 +79,7 @@ fn execution_script() -> Vec<ExecutionEvent> {
             by: Default::default(),
             source: None,
             device: None,
+            message: None,
         },
         ExecutionEvent::CheckpointRestored {
             step: "spec".into(),

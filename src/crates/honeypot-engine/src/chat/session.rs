@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak};
 
 use honeypot_core::projection::{AccountInUse, AccountsInUse};
+use honeypot_core::sent::sent_in_run;
 use honeypot_core::{ContextUse, EventEnvelope, ExecutionEvent, HarnessKind, projection};
 use honeypot_harness::{HarnessSession, LiveSettings, SessionSpec, UserMessage};
 use honeypot_mcp::{
@@ -108,6 +109,11 @@ pub(super) async fn start_chat(
     let ctx = Arc::new(ChatCtx {
         workspace,
         attachments,
+        sent: Mutex::new(
+            (existing.iter())
+                .filter_map(|e| sent_in_run(&e.event).map(str::to_owned))
+                .collect(),
+        ),
         log: Mutex::new(log),
         events: services.chats.events.clone(),
         inbox,

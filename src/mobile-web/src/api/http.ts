@@ -65,6 +65,8 @@ export const patience = {
   probe: 5000,
   /** Before each new try of a read the network lost. */
   retries: [300, 1200],
+  /** Before each new try of a message whose answer was lost. */
+  resend: [500, 2000],
   /** Before a screen that could not be read asks again by itself. */
   again: 4000,
 };
@@ -250,14 +252,41 @@ async function read<T>(path: string, init: () => RequestInit, timing?: ReadTimin
   }
 }
 
+function write(path: string, body: unknown): Promise<unknown> {
+  return exchange(path, {
+    method: 'POST',
+    headers: authorised({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(body),
+  });
+}
+
 /** Writes have no time limit: the PC may take minutes to take a message, and is not asked twice. */
-export async function post<T = void>(path: string, body: unknown = {}): Promise<T> {
+export function post<T = void>(path: string, body: unknown = {}): Promise<T> {
+  return confirmed(() => write(path, body));
+}
+
+/**
+ * Writes what the PC does once for each key, even after it restarted: a lost answer is asked for
+ * again, without a word, before anybody is told.
+ */
+export function postOnce<T = void>(path: string, body: { key: string }): Promise<T> {
+  return confirmed(async () => {
+    for (const wait of patience.resend) {
+      try {
+        return await write(path, body);
+      } catch (error) {
+        const lost = error instanceof Lost || (error instanceof ApiError && error.code === 'not_confirmed');
+        if (!lost) throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+    return write(path, body);
+  });
+}
+
+async function confirmed<T>(send: () => Promise<unknown>): Promise<T> {
   try {
-    return (await exchange(path, {
-      method: 'POST',
-      headers: authorised({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(body),
-    })) as T;
+    return (await send()) as T;
   } catch (error) {
     if (!(error instanceof Lost)) throw error;
     // It may be done: what is on screen is read again, which tells whether the PC is still there.

@@ -191,6 +191,7 @@ fn questions_stay_with_their_answer_and_permissions_leave() {
             by: Actor::Human,
             source: None,
             device: None,
+            message: None,
         },
         ExecutionEvent::PermissionAnswered {
             request: "p1".into(),

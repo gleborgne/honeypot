@@ -546,6 +546,7 @@ fn control_demo(
                     text: text.into(),
                     images: Vec::new(),
                     hold: true,
+                    id: None,
                 };
                 let _ = client.write_to_task(&task, message, Some(agent.clone()));
             }

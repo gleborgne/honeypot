@@ -48,6 +48,7 @@ mod project_memory;
 mod proposals;
 mod publish;
 mod pulls;
+mod receipts;
 mod remarks;
 mod repeats;
 mod results;

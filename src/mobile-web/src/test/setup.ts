@@ -18,6 +18,7 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
 };
 
 patience.retries = [0, 0];
+patience.resend = [0, 0];
 
 // jsdom has no `blob:` addresses, and Node's cannot take its blobs.
 URL.createObjectURL = () => 'blob:test';
