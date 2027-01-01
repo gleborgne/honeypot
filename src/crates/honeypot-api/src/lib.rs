@@ -5,6 +5,7 @@
 //! A client may meet an older service: a field added later is a `#[serde(default)]`. When a client
 //! reads only a part of an answer, or reads it in another shape, it keeps a type of its own.
 
+pub mod changes;
 pub mod documents;
 pub mod logbook;
 pub mod places;

@@ -852,8 +852,9 @@ services keeps the frequent /info check. This supplements bearer authentication.
 
 ## WebSocket `GET /api/v1/events`
 
-With `?compact=true`, live changes are `{"type":"changed","task":id_or_null}`
-instead of full journal frames. Null means refresh all active views. Text deltas
+With `?compact=true`, live changes are `{"type":"changed","task"?,"execution"?,"project"?,"topics":[…]}`
+instead of full journal frames. `topics` says what it touches (`honeypot_api::changes`); without a
+task, or with the topic `everything`, it may concern any view. Text deltas
 are omitted. Greeting, lag reports and explicit journal replay stay unchanged.
 Use a full refresh on reconnect or lag.
 

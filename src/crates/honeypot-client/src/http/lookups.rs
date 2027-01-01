@@ -5,8 +5,7 @@ use crate::api::{self, ApiCatalogEntry, ApiExecution, ApiTask};
 use honeypot_core::{ExecutionId, ExecutionStatus, ProjectId, RequestId, TaskId};
 use jiff::Timestamp;
 use reqwest::Method;
-use serde_json::{Value, json};
-use std::collections::HashMap;
+use serde_json::json;
 use std::time::Duration;
 
 impl HttpClient {
@@ -198,12 +197,12 @@ impl HttpClient {
         self.get(&format!("/catalog/{kind}"))
     }
 
-    pub(super) fn definitions(&self, project: &ProjectId) -> HashMap<String, Value> {
-        self.catalog("orchestrations", Some(project))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|e| (e.name, e.definition))
-            .collect()
+    /// The orchestrations a project can run, by name. Each card and each run is told with them.
+    pub(super) fn definitions(&self, project: &ProjectId) -> Arc<ByName> {
+        self.definitions.of(project, || {
+            let read = self.catalog("orchestrations", Some(project))?;
+            Ok(read.into_iter().map(|e| (e.name, e.definition)).collect())
+        })
     }
 
     pub(crate) fn start_in(

@@ -30,6 +30,7 @@ mod journal;
 mod listeners;
 mod projects;
 mod recent;
+pub(crate) mod scope;
 mod startup;
 mod tasks;
 

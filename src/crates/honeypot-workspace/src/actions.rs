@@ -189,6 +189,11 @@ pub trait GitHost: Send + Sync {
     fn lacks(&self, _action: RemoteAction, _repo: &Path, _own_branch: bool) -> Option<Lack> {
         None
     }
+    /// The same for a repository whose remote is known already (`None`: it has none), without
+    /// reading it.
+    fn lacks_for(&self, _action: RemoteAction, _remote_url: Option<&str>) -> Option<Lack> {
+        None
+    }
 }
 
 /// Default host: every remote operation fails with a clear message.

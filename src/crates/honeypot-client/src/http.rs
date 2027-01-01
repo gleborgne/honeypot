@@ -26,7 +26,9 @@ use serde_json::Value;
 use super::api::{self, ApiExecution};
 use super::machine::{ServiceInfo, Trouble, read_info};
 use super::*;
+use definitions::ByName;
 
+mod definitions;
 mod lookups;
 mod recent_transcripts;
 mod review;
@@ -100,6 +102,7 @@ pub struct HttpClient {
     /// Log of each execution, read incrementally from its journal.
     logs: Mutex<Recent<Arc<Mutex<ExecLog>>, 16>>,
     transcripts: Mutex<recent_transcripts::Pages>,
+    definitions: Arc<definitions::Definitions>,
 }
 
 /// Small working sets. Readers of an evicted log retain their own cursor and data.
@@ -164,6 +167,7 @@ impl HttpClient {
             finished: Mutex::default(),
             logs: Mutex::default(),
             transcripts: Mutex::default(),
+            definitions: Arc::default(),
         }
     }
 

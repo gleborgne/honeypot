@@ -171,7 +171,7 @@ fn standing(shell: &Shell, standing: Option<&Standing>, cx: &mut Context<Shell>)
     let column = div().flex().flex_col().gap_2().min_w_0().child(head);
     match standing {
         Some(standing) => column.child(words(standing, cx)),
-        None if !shell.thread.ready => column.child(muted(tr("ui.project.loading"))),
+        None if !shell.thread.ready => column.children(super::waiting::loading(shell)),
         None => column,
     }
 }

@@ -77,8 +77,12 @@ impl CliGitHost {
 
     /// The site of a repository and the tool that talks to it.
     fn site(&self, repo: &Repo, branch: Option<&str>) -> Result<(RemoteSite, PathBuf), Lack> {
-        let url = remote_url(repo, branch)?;
-        let site = RemoteSite::of(&url).ok_or_else(|| match host_of(&url) {
+        self.site_of(&remote_url(repo, branch)?)
+    }
+
+    /// The same for an address.
+    fn site_of(&self, url: &str) -> Result<(RemoteSite, PathBuf), Lack> {
+        let site = RemoteSite::of(url).ok_or_else(|| match host_of(url) {
             Some(host) => Lack::UnsupportedHost { host },
             None => Lack::LocalFolder,
         })?;
@@ -338,9 +342,17 @@ impl GitHost for CliGitHost {
         } else {
             repo.current_branch().ok().flatten()
         };
+        let url = remote_url(&repo, branch.as_deref()).ok();
+        self.lacks_for(action, url.as_deref())
+    }
+
+    fn lacks_for(&self, action: RemoteAction, remote_url: Option<&str>) -> Option<Lack> {
+        let Some(url) = remote_url else {
+            return Some(Lack::NoRemote);
+        };
         match action {
-            RemoteAction::Push => remote_url(&repo, branch.as_deref()).err(),
-            RemoteAction::PullRequest => self.site(&repo, branch.as_deref()).err(),
+            RemoteAction::Push => None,
+            RemoteAction::PullRequest => self.site_of(url).err(),
         }
     }
 }

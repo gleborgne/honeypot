@@ -312,7 +312,10 @@ impl NoteWindow {
         }
         let mut changed = false;
         while let Ok(event) = self.events.try_recv() {
-            changed |= matches!(event, ServiceEvent::Changed | ServiceEvent::TaskChanged(_));
+            changed |= matches!(
+                event,
+                ServiceEvent::Changed | ServiceEvent::Touched(_) | ServiceEvent::Ready
+            );
         }
         changed |= self.store.hear().changed;
         if !changed {

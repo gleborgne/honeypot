@@ -13,6 +13,7 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::HeaderMap;
 use axum::response::Response;
+use honeypot_api::changes::Change;
 use honeypot_core::{
     ChatId, ExecutionEvent, ExecutionId, ProjectEvent, ProjectId, TaskEvent, TaskId,
 };
@@ -23,7 +24,7 @@ use tokio::sync::broadcast::error::RecvError;
 use super::ApiQuery;
 use crate::AppState;
 use crate::auth::check_origin;
-use crate::core::{Core, Frame};
+use crate::core::{Core, Frame, scope};
 use crate::error::{ApiError, ApiResult};
 
 #[derive(Deserialize)]
@@ -91,9 +92,18 @@ struct Filter {
     project_since: Option<u64>,
 }
 
-/// Cache clients need only the scope. Leave full events available to journal readers.
-async fn notify(socket: &mut WebSocket, task: Option<&TaskId>) -> bool {
-    let frame = serde_json::json!({"type":"changed", "task":task});
+/// Cache clients need only what it touches. Leave full events available to journal readers.
+async fn notify(socket: &mut WebSocket, change: &Change) -> bool {
+    #[derive(serde::Serialize)]
+    struct Changed<'a> {
+        r#type: &'static str,
+        #[serde(flatten)]
+        change: &'a Change,
+    }
+    let frame = Changed {
+        r#type: "changed",
+        change,
+    };
     tokio::time::timeout(
         std::time::Duration::from_secs(10),
         send_json(socket, &frame),
@@ -229,9 +239,8 @@ async fn stream(mut socket: WebSocket, core: Arc<Core>, filter: Filter) {
                         continue;
                     }
                     if filter.compact {
-                        if matches!(event, EngineEvent::Delta { .. }) { continue; }
-                        let task = core.exec_ref(event.execution()).map(|e| e.task);
-                        if !notify(&mut socket, task.as_ref()).await { break; }
+                        let Some(change) = scope::of_engine(&core, &event) else { continue };
+                        if !notify(&mut socket, &change).await { break; }
                         continue;
                     }
                     if let EngineEvent::Journal { execution, envelope } = &event {
@@ -259,11 +268,8 @@ async fn stream(mut socket: WebSocket, core: Arc<Core>, filter: Filter) {
                         continue;
                     }
                     if filter.compact {
-                        let task = match frame {
-                            Frame::TaskEvent { task, .. } => Some(task),
-                            _ => None,
-                        };
-                        if !notify(&mut socket, task).await { break; }
+                        let Some(change) = scope::of_frame(frame) else { continue };
+                        if !notify(&mut socket, &change).await { break; }
                         continue;
                     }
                     if let Frame::ProjectEvent { envelope, .. } = frame {

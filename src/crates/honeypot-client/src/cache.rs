@@ -1,10 +1,10 @@
 //! A [`ServiceClient`] that never blocks the UI thread on reads.
 //!
 //! Reads answer from a snapshot. A missing entry answers [`ClientError::Loading`] and is fetched
-//! by a small pool of worker threads; a stale entry (older than [`TTL`], or older than the last
-//! service event) answers its old value and is fetched again. When a fetch brings a different
-//! value, subscribers receive [`ServiceEvent::Changed`] and the screens read again. While the
-//! service cannot be reached, what was read last stays: the screens say from when it is.
+//! by a small pool of worker threads; a stale entry (too old, or touched by an event of the
+//! service: [`touched`]) answers its old value and is fetched again. When a fetch brings a
+//! different value, subscribers receive [`ServiceEvent::Ready`] and the screens read again. While
+//! the service cannot be reached, what was read last stays: the screens say from when it is.
 //!
 //! Writes go straight to the wrapped client (they block: the shell runs them off the UI thread),
 //! then invalidate the snapshot.
@@ -15,23 +15,34 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use honeypot_api::changes::{Change, Topic};
 use honeypot_core::code::{CodeAnswer, CodeHereQuestion, CodeQuestion, ProjectOrigins};
 use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
 
 use super::*;
+mod config_files;
 mod fetch;
 use fetch::fetch;
+mod lanes;
 mod now;
 mod priority;
 pub use priority::with_thread_priority;
+mod touched;
 mod worker;
 
-/// How long a value is shown without being fetched again (events refresh it sooner).
+use lanes::Lane;
+use touched::Changes;
+
+/// How long a value is shown without being fetched again while no event of the service arrives:
+/// it is silent, or it was never heard. It is also how soon a read that failed is tried again.
 pub const TTL: Duration = Duration::from_secs(5);
-const WORKERS: usize = 4;
-/// Besides them, one thread only reads the conversations on screen: a slow Git read never holds
-/// them back.
-const TALKS: usize = 1;
+/// The same while its events arrive: they say what changed. What is left is the ages counted in
+/// minutes, and what nobody announces.
+const LIVE_TTL: Duration = Duration::from_secs(60);
+/// The same for files and Git: an editor or a terminal announces nothing.
+const FILES_TTL: Duration = Duration::from_secs(20);
+/// Between two Git reads of the folders of a task, however many events arrive.
+const PLACES_APART: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) enum Key {
@@ -140,6 +151,8 @@ pub(super) enum Value {
 struct Entry {
     /// Generation of the snapshot when the fetch started.
     generation: u64,
+    /// An event touched it since.
+    stale: bool,
     /// Which read brought it: [`State::asks`] when it started. One that started before never
     /// takes its place, whichever ends first.
     asked: u64,
@@ -153,8 +166,15 @@ struct Entry {
 struct State {
     /// Explicit writes and reconnects bypass the short Git polling interval.
     places_generation: u64,
-    /// Bumped by every service event and every write: older entries are stale.
+    /// Bumped by what may have changed everything: a write, a new connection. Older entries are
+    /// stale.
     generation: u64,
+    /// Bumped with it, and by what touches the lists of the Board: see [`BoardReads`].
+    lists: u64,
+    /// The last events that say what they touch.
+    changes: Changes,
+    /// The events of the service arrive.
+    live: bool,
     /// The reads started so far.
     asked: u64,
     entries: HashMap<Key, Entry>,
@@ -186,12 +206,35 @@ impl Shared {
     fn broadcast(&self, event: ServiceEvent) {
         let mut subscribers = self.subscribers.lock().unwrap_or_else(|p| p.into_inner());
         subscribers.retain(|tx| tx.send(event.clone()).is_ok());
+        drop(subscribers);
+        bell::ring();
     }
 
     fn invalidate(&self) {
         let mut state = self.state();
         state.generation += 1;
+        state.lists += 1;
         state.places_generation = state.generation;
+    }
+
+    /// What an event of the service makes of the snapshot.
+    fn hear(&self, event: &ServiceEvent) {
+        match event {
+            ServiceEvent::Connected => {
+                self.invalidate();
+                self.state().live = true;
+            }
+            ServiceEvent::Disconnected(_) => self.state().live = false,
+            ServiceEvent::Touched(change) if !change.is_everything() => {
+                self.state().touch(change.clone());
+            }
+            ServiceEvent::Changed | ServiceEvent::Touched(_) => {
+                let mut state = self.state();
+                state.generation += 1;
+                state.lists += 1;
+            }
+            ServiceEvent::Log { .. } | ServiceEvent::Ready => {}
+        }
     }
 }
 
@@ -222,12 +265,12 @@ impl CachedClient {
             keeps,
             ..Shared::default()
         });
-        for index in 0..WORKERS + TALKS {
+        for (index, lane) in lanes::ALL.into_iter().enumerate() {
             let shared = Arc::clone(&shared);
             let inner = Arc::clone(&inner);
             thread::Builder::new()
                 .name(format!("honeypot-fetch-{index}"))
-                .spawn(move || worker::work(&shared, inner.as_ref(), index >= WORKERS))
+                .spawn(move || worker::work(&shared, inner.as_ref(), lane))
                 .expect("fetch thread");
         }
         // Service events: invalidate, then tell the screens.
@@ -240,17 +283,8 @@ impl CachedClient {
                     if pump.state().stop {
                         return;
                     }
-                    match event {
-                        ServiceEvent::Disconnected(_) => pump.broadcast(event),
-                        other => {
-                            if matches!(other, ServiceEvent::Connected) {
-                                pump.invalidate();
-                            } else {
-                                pump.state().generation += 1;
-                            }
-                            pump.broadcast(other);
-                        }
-                    }
+                    pump.hear(&event);
+                    pump.broadcast(event);
                 }
             })
             .expect("event thread");
@@ -269,6 +303,7 @@ impl CachedClient {
     ) -> ClientResult<T> {
         let mut state = self.shared.state();
         let (generation, places_generation) = (state.generation, state.places_generation);
+        let live = state.live;
         let entry = state.entries.get_mut(&key).map(|entry| {
             entry.used = Instant::now();
             &*entry
@@ -281,8 +316,13 @@ impl CachedClient {
             let recent_places = matches!(key, Key::Places(_))
                 && e.value.is_ok()
                 && e.generation >= places_generation
-                && age < Duration::from_secs(2);
-            recent_places || (e.generation >= generation && age < TTL)
+                && age < PLACES_APART;
+            let lasts = match (live && e.value.is_ok(), Lane::of(&key)) {
+                (false, _) => TTL,
+                (true, Lane::Files) => FILES_TTL,
+                (true, Lane::Talks | Lane::Rest) => LIVE_TTL,
+            };
+            recent_places || (!e.stale && e.generation >= generation && age < lasts)
         });
         if !fresh {
             let new = state.queued.insert(key.clone());
@@ -322,129 +362,6 @@ impl CachedClient {
 
 /// Root folder files are read when a screen opens them, never cached: the editor must see what
 /// is on disk. Writes go through and invalidate the cache like the other writes.
-impl config::ConfigClient for CachedClient {
-    fn project_config(&self, project: &ProjectId) -> ClientResult<config::ProjectConfigFile> {
-        self.inner.project_config(project)
-    }
-    fn create_project(
-        &self,
-        id: Option<&str>,
-        draft: &config::ProjectConfigDraft,
-    ) -> ClientResult<config::WriteOutcome<ProjectId>> {
-        self.wrote(self.inner.create_project(id, draft))
-    }
-    fn save_project_config(
-        &self,
-        project: &ProjectId,
-        hash: &str,
-        draft: &config::ProjectConfigDraft,
-    ) -> ClientResult<config::WriteOutcome<config::Saved>> {
-        self.wrote(self.inner.save_project_config(project, hash, draft))
-    }
-    fn save_project_text(
-        &self,
-        project: &ProjectId,
-        hash: &str,
-        text: &str,
-    ) -> ClientResult<config::WriteOutcome<config::Saved>> {
-        self.wrote(self.inner.save_project_text(project, hash, text))
-    }
-    fn save_project_prompt(
-        &self,
-        project: &ProjectId,
-        hash: Option<&str>,
-        text: &str,
-    ) -> ClientResult<config::WriteOutcome<config::Saved>> {
-        self.wrote(self.inner.save_project_prompt(project, hash, text))
-    }
-    fn delete_project(&self, project: &ProjectId, files: bool) -> ClientResult<()> {
-        self.wrote(self.inner.delete_project(project, files))
-    }
-    fn repos_status(&self, project: &ProjectId) -> ClientResult<Vec<config::RepoStatus>> {
-        self.inner.repos_status(project)
-    }
-    fn learned_permissions(&self, project: &ProjectId) -> ClientResult<config::LearnedPermissions> {
-        self.inner.learned_permissions(project)
-    }
-    fn revoke_learned(
-        &self,
-        project: &ProjectId,
-        rule: &config::RevokeRule,
-    ) -> ClientResult<config::WriteOutcome<config::Saved>> {
-        self.wrote(self.inner.revoke_learned(project, rule))
-    }
-    fn agent_file(
-        &self,
-        name: &str,
-        project: Option<&ProjectId>,
-    ) -> ClientResult<config::AgentFile> {
-        self.inner.agent_file(name, project)
-    }
-    fn create_agent(
-        &self,
-        project: Option<&ProjectId>,
-        source: &config::NewAgentSource,
-    ) -> ClientResult<config::WriteOutcome<config::Saved>> {
-        self.wrote(self.inner.create_agent(project, source))
-    }
-    fn save_agent(
-        &self,
-        name: &str,
-        project: Option<&ProjectId>,
-        hash: &str,
-        definition: &config::AgentDraft,
-    ) -> ClientResult<config::WriteOutcome<config::Saved>> {
-        self.wrote(self.inner.save_agent(name, project, hash, definition))
-    }
-    fn delete_agent(
-        &self,
-        name: &str,
-        project: Option<&ProjectId>,
-        force: bool,
-    ) -> ClientResult<config::DeleteOutcome> {
-        self.wrote(self.inner.delete_agent(name, project, force))
-    }
-    fn orchestration_file(
-        &self,
-        name: &str,
-        project: Option<&ProjectId>,
-    ) -> ClientResult<config::OrchestrationFile> {
-        self.inner.orchestration_file(name, project)
-    }
-    fn create_orchestration(
-        &self,
-        project: Option<&ProjectId>,
-        source: &config::NewOrchestrationSource,
-    ) -> ClientResult<config::WriteOutcome<config::Saved>> {
-        self.wrote(self.inner.create_orchestration(project, source))
-    }
-    fn save_orchestration(
-        &self,
-        name: &str,
-        project: Option<&ProjectId>,
-        hash: &str,
-        text: &str,
-    ) -> ClientResult<config::WriteOutcome<config::Saved>> {
-        self.wrote(self.inner.save_orchestration(name, project, hash, text))
-    }
-    fn validate_orchestration(
-        &self,
-        project: Option<&ProjectId>,
-        name: Option<&str>,
-        text: &str,
-    ) -> ClientResult<Vec<config::ConfigDiagnostic>> {
-        self.inner.validate_orchestration(project, name, text)
-    }
-    fn delete_orchestration(
-        &self,
-        name: &str,
-        project: Option<&ProjectId>,
-        force: bool,
-    ) -> ClientResult<config::DeleteOutcome> {
-        self.wrote(self.inner.delete_orchestration(name, project, force))
-    }
-}
-
 impl Drop for CachedClient {
     fn drop(&mut self) {
         self.shared.state().stop = true;
@@ -772,6 +689,16 @@ impl ServiceClient for CachedClient {
 
     fn answer_chat(&self, chat: &ChatId, request: &RequestId, allow: bool) -> ClientResult<()> {
         self.wrote(self.inner.answer_chat(chat, request, allow))
+    }
+
+    fn look_at_files(&self) {
+        let files = Change {
+            topics: vec![Topic::Files],
+            ..Change::default()
+        };
+        let event = ServiceEvent::Touched(files);
+        self.shared.hear(&event);
+        self.shared.broadcast(event);
     }
 
     fn subscribe(&self) -> Receiver<ServiceEvent> {

@@ -1,6 +1,6 @@
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -10,9 +10,21 @@ use crate::error::{GitError, Result};
 /// Environment variables that would redirect git away from the `-C` repo.
 const SCRUBBED_ENV: &[&str] = &["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"];
 
+/// What moves a branch, or changes where one goes: nothing read before it is trusted after.
+const CHANGES: &[&str] = &[
+    "branch",
+    "commit",
+    "fetch",
+    "merge",
+    "push",
+    "update-ref",
+    "worktree",
+];
+
 /// Small builder around `git -C <repo> ...`.
 pub(crate) struct Git {
     cmd: Command,
+    repo: PathBuf,
     args: Vec<OsString>,
     stdin: Option<Vec<u8>>,
     limit: Option<Duration>,
@@ -40,6 +52,7 @@ impl Git {
         }
         Self {
             cmd,
+            repo: repo.to_owned(),
             args: Vec::new(),
             stdin: None,
             limit: None,
@@ -86,6 +99,26 @@ impl Git {
             .join(" ")
     }
 
+    /// The command of git it runs, after the settings given with `-c`.
+    fn name(&self) -> &str {
+        let mut args = self.args.iter().filter_map(|arg| arg.to_str());
+        loop {
+            match args.next() {
+                Some("-c") => args.next(),
+                Some(name) => return name,
+                None => return "",
+            };
+        }
+    }
+
+    /// Once dropped, what is known of the repository is read again. Even after a failure: a
+    /// push stopped too late may be there.
+    fn forgets(&self) -> Option<Forgets> {
+        CHANGES
+            .contains(&self.name())
+            .then(|| Forgets(self.repo.clone()))
+    }
+
     /// Runs the command and returns its output whatever the exit status.
     pub(crate) fn output(mut self) -> Result<Output> {
         if let Some(limit) = self.limit {
@@ -99,6 +132,9 @@ impl Git {
             } else {
                 Stdio::null()
             });
+        #[cfg(test)]
+        started::note(&self);
+        let _forgets = self.forgets();
         let mut child = self.cmd.spawn().map_err(GitError::GitNotFound)?;
         if let Some(data) = self.stdin.take()
             && let Some(mut stdin) = child.stdin.take()
@@ -120,6 +156,9 @@ impl Git {
         // Its own group: the whole tree is reached through it.
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut self.cmd, 0);
+        #[cfg(test)]
+        started::note(&self);
+        let _forgets = self.forgets();
         let mut child = self.cmd.spawn().map_err(GitError::GitNotFound)?;
         let input = self.stdin.take().unwrap_or_default();
         if let Some(mut stdin) = child.stdin.take() {
@@ -151,9 +190,14 @@ impl Git {
 
     /// Runs the command and fails on a non-zero exit status.
     pub(crate) fn run(self) -> Result<Output> {
+        self.accept(0)
+    }
+
+    /// [`Git::run`], where the exit status `also` is an answer too ("nothing found").
+    pub(crate) fn accept(self, also: i32) -> Result<Output> {
         let display = self.display();
         let out = self.output()?;
-        if out.status.success() {
+        if out.status.success() || out.status.code() == Some(also) {
             Ok(out)
         } else {
             Err(GitError::CommandFailed {
@@ -168,6 +212,14 @@ impl Git {
     pub(crate) fn text(self) -> Result<String> {
         let out = self.run()?;
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
+}
+
+struct Forgets(PathBuf);
+
+impl Drop for Forgets {
+    fn drop(&mut self) {
+        crate::place_state::forget(&self.0);
     }
 }
 
@@ -227,4 +279,33 @@ fn kill_tree(pid: u32) {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
+}
+
+/// The programs started, for the tests that count them.
+#[cfg(test)]
+pub(crate) mod started {
+    use super::Git;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, PoisonError};
+
+    static ALL: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
+
+    pub(super) fn note(git: &Git) {
+        let mut all = ALL.lock().unwrap_or_else(PoisonError::into_inner);
+        all.push((git.repo.clone(), git.name().to_owned()));
+    }
+
+    /// The commands started in `dir` during `work`, sorted: some run side by side.
+    pub(crate) fn during<T>(dir: &Path, work: impl FnOnce() -> T) -> (T, Vec<String>) {
+        let here = || {
+            let all = ALL.lock().unwrap_or_else(PoisonError::into_inner);
+            let here = all.iter().filter(|(at, _)| at == dir);
+            here.map(|(_, name)| name.clone()).collect::<Vec<_>>()
+        };
+        let before = here().len();
+        let out = work();
+        let mut new = here().split_off(before);
+        new.sort();
+        (out, new)
+    }
 }

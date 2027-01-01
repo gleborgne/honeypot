@@ -273,7 +273,8 @@ fn lists_projects_and_follows_events_of_the_real_service() {
     // A scoped update is also a reason to refresh this task, but never
     // accept a notification about a different task.
     let changed = |e: &ServiceEvent| {
-        *e == ServiceEvent::Changed || matches!(e, ServiceEvent::TaskChanged(id) if id == &task)
+        *e == ServiceEvent::Changed
+            || matches!(e, ServiceEvent::Touched(change) if change.task.as_ref() == Some(&task))
     };
     wait_event(&events, changed);
     let cards = client.kanban().unwrap();

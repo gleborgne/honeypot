@@ -77,7 +77,7 @@ impl ServiceClient for HttpClient {
     fn kanban_in(&self, batch: &BoardReads) -> ClientResult<Vec<TaskCard>> {
         let crate::service::OpenTasks { activity, tasks } = self.open_tasks(batch)?;
         let now = Timestamp::now();
-        let mut definitions: HashMap<ProjectId, HashMap<String, Value>> = HashMap::new();
+        let mut definitions: HashMap<ProjectId, Arc<ByName>> = HashMap::new();
         let mut cards = Vec::with_capacity(tasks.len());
         for task in tasks {
             // A missing execution leaves the card without progress rather than failing the board.
@@ -557,6 +557,10 @@ impl ServiceClient for HttpClient {
             Backoff::default(),
             ws::Heartbeat::default(),
             self.peer.clone(),
+            {
+                let definitions = Arc::clone(&self.definitions);
+                move |event: &ServiceEvent| definitions.hear(event)
+            },
         ));
         rx
     }

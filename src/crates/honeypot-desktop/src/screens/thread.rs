@@ -107,6 +107,7 @@ mod terminal;
 mod terminal_mouse;
 mod terminal_screen;
 mod terminal_search;
+pub(crate) mod waiting;
 mod waits;
 
 pub use document_notes::{close as close_notes, dialog as notes_dialog};
@@ -166,7 +167,7 @@ pub fn reload(shell: &mut Shell) {
     let client = shell.store.at(&task).client.clone();
     if let Some(thread) = shell.store.keep(client.thread(&task)) {
         st.thread = thread;
-        st.ready = true;
+        st.heard.0 = true;
     }
     if let Some(runs) = shell.store.keep(client.task_agents(&task)) {
         st.runs = runs;
@@ -174,6 +175,7 @@ pub fn reload(shell: &mut Shell) {
     }
     if let Some(documents) = shell.store.keep(client.documents(&task)) {
         st.documents = documents;
+        st.heard.1 = true;
     }
     team_state::read(shell, client.as_ref(), &task);
     home_state::read(shell, client.as_ref(), &task);
@@ -202,6 +204,7 @@ pub fn reload(shell: &mut Shell) {
             Tab::Team | Tab::NewAgent | Tab::Terminal { .. } => {}
         }
     }
+    waiting::settle(shell);
     if let Some(places) = shell.store.keep(client.places(&task)) {
         shell.thread.places = places;
         shell.thread.places_read = true;

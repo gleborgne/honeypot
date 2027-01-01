@@ -138,6 +138,22 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.regex-automata]
 opt-level = 3
+# Every answer of the service and every line of a journal goes through these. They are built once:
+# a change in our crates does not build them again.
+[profile.dev.package.serde_json]
+opt-level = 3
+[profile.dev.package.serde_core]
+opt-level = 3
+[profile.dev.package.serde]
+opt-level = 3
+[profile.dev.package.jiff]
+opt-level = 3
+[profile.dev.package.memchr]
+opt-level = 3
+[profile.dev.package.zmij]
+opt-level = 3
+[profile.dev.package.itoa]
+opt-level = 3
 # Checks a downloaded model of 670 MB.
 [profile.dev.package.sha2]
 opt-level = 3

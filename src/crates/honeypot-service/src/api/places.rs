@@ -10,7 +10,8 @@ use axum::Json;
 use axum::extract::{Path, State};
 use honeypot_core::projection::TaskRecord;
 use honeypot_core::{AgentRef, ProjectId, TaskId};
-use honeypot_git::{ActionError, Change, GitError, Repo, WorkState};
+use honeypot_git::{ActionError, Change, GitError, PlaceState, Repo, WorkState, place_state};
+use honeypot_workspace::actions::RemoteAction;
 use honeypot_workspace::places::{Place, PlaceKind, ProjectRepo, TaskRun, places_of};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -264,13 +265,14 @@ fn at_work(agents: &[(AgentRef, Vec<PathBuf>)], place: &Place) -> Vec<AgentRef> 
 }
 
 /// What git says, with the code as it was read.
-fn read(place: &Place) -> Result<GitView, GitError> {
-    let repo = Repo::open(&place.dir)?;
-    let state = repo.work_state()?;
-    let revision = super::deliver::revision(&repo, &state);
+fn read(core: &Core, place: &Place) -> Result<GitView, GitError> {
+    let PlaceState { work, remote_url } = place_state(&place.dir)?;
+    let revision = super::deliver::revision(&place.dir, &work);
+    let lack = (core.git_host).lacks_for(RemoteAction::PullRequest, remote_url.as_deref());
     Ok(GitView {
         revision,
-        ..GitView::from(state)
+        can_propose: lack.is_none(),
+        ..GitView::from(work)
     })
 }
 
@@ -281,12 +283,11 @@ fn view(
     agents: &[(AgentRef, Vec<PathBuf>)],
 ) -> PlaceView {
     let git = place.is_git.then(|| {
-        let mut git = read(place).unwrap_or_else(|e| GitView {
+        let mut git = read(core, place).unwrap_or_else(|e| GitView {
             error: Some(e.to_string()),
             ..GitView::default()
         });
         git.agents = at_work(agents, place);
-        git.can_propose = super::deliver::can_propose(core, place);
         let branch = git.branch.as_deref();
         let opened = branch.and_then(|branch| record.pull_request_of(&place.name, branch));
         git.pull_request = opened.map(str::to_owned);

@@ -86,6 +86,7 @@ impl Shared {
         let value = Arc::new(Ok(value));
         let entry = Entry {
             generation,
+            stale: state.touched_since(&key, asked),
             asked,
             used: Instant::now(),
             fetched: Instant::now(),

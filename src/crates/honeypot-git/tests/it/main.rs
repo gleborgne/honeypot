@@ -7,5 +7,6 @@ mod changes;
 mod common;
 mod git;
 mod online;
+mod place_state;
 mod places;
 mod versions;

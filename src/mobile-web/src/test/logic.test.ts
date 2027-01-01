@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { answer } from '../api/answer';
 import { ApiError, get, post, Unreachable } from '../api/http';
-import { BACKOFF_MS, Live, SILENCE_MS, type SocketLike } from '../live/socket';
+import { BACKOFF_MS, FIRST_MS, Live, SILENCE_MS, type SocketLike } from '../live/socket';
 import { connection, markPaired, pairing } from '../state/connection';
 import { draft, edit, submit } from '../state/draft';
 import { parseRoute } from '../state/router';
@@ -91,7 +91,7 @@ describe('live', () => {
     const sockets: SocketLike[] = [];
     const handlers = { changed: vi.fn(), revoked: vi.fn(), down: vi.fn() };
     const live = new Live(() => {
-      const socket: SocketLike = { onopen: null, onmessage: null, onclose: null, close: vi.fn() };
+      const socket: SocketLike = { onopen: null, onmessage: null, onclose: null, send: vi.fn(), close: vi.fn() };
       sockets.push(socket);
       return socket;
     }, handlers);
@@ -111,6 +111,41 @@ describe('live', () => {
     sockets[2]?.onopen?.();
     expect(handlers.changed).toHaveBeenCalledTimes(2);
     expect(handlers.down).toHaveBeenCalledTimes(2);
+  });
+
+  it('goes on with the same connection when another task is shown', () => {
+    const { sockets, live } = setup();
+    live.watch('a');
+    // Opened before the task was known: it is told once it can be.
+    sockets[0]?.onopen?.();
+    live.watch('a');
+    live.watch('b');
+    live.watch();
+    expect(sockets).toHaveLength(1);
+    const said = vi.mocked(sockets[0]!.send).mock.calls.map(([text]) => JSON.parse(text).watch);
+    expect(said).toEqual(['a', 'b', null]);
+  });
+
+  it('does not read twice a screen that opens with its connection', () => {
+    const { sockets, handlers, live } = setup();
+    live.stop();
+    live.start(true);
+    sockets[1]?.onopen?.();
+    expect(handlers.changed).not.toHaveBeenCalled();
+    // A later connection may have missed something.
+    sockets[1]?.onclose?.();
+    vi.advanceTimersByTime(BACKOFF_MS[0]!);
+    sockets[2]?.onopen?.();
+    expect(handlers.changed).toHaveBeenCalledOnce();
+  });
+
+  it('reads again when the first connection was slow', () => {
+    const { sockets, handlers, live } = setup();
+    live.stop();
+    live.start(true);
+    vi.advanceTimersByTime(FIRST_MS);
+    sockets[1]?.onopen?.();
+    expect(handlers.changed).toHaveBeenCalledOnce();
   });
 
   it('drops a silent connection', () => {

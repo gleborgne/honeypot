@@ -14,7 +14,7 @@ use super::points_places::message_place;
 use super::state::message_box;
 use super::{
     document_state, home_request, logbook, logbook_map, report_card, review_page, standing_band,
-    talk, team_offer, team_page, waits,
+    talk, team_offer, team_page, waiting, waits,
 };
 use crate::app::Shell;
 use crate::screens::account_choice;
@@ -448,7 +448,7 @@ fn talk_column(
                 .and_then(|exec| lifecycle::reason_panel(shell, &exec, cx)),
         );
     if !shell.thread.ready {
-        column = column.child(muted(tr("ui.project.loading")));
+        column = column.children(waiting::loading(shell));
     }
     let only = shell.thread.home().only;
     let skip = skipped(shell, &Tab::Home, lines.len(), window, cx);

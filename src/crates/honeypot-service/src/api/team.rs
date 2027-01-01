@@ -99,7 +99,8 @@ fn view_of(core: &Core, task: &TaskId, run: &ExecutionId) -> ApiResult<Option<Te
     if state.agents.len() < 2 {
         return Ok(None);
     }
-    let events = core.run_events(&exec.folder.run_events(run))?;
+    // Long journals are never kept whole in memory: the outline is, and reads only what was added.
+    let events = (core.transcript).outline(run, &exec.folder.run_events(run))?;
     let documents = core.task(task)?.read(|state| state.documents.clone());
     let frozen = recipe::agents_of(&state.resolved_config);
     let profiles = |name: &str| {

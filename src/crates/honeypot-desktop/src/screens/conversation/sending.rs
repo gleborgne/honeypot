@@ -154,7 +154,6 @@ pub fn deliver_then<T: Send + 'static>(
         return;
     }
     composer.leaves(window, cx);
-    shell.watch_closely();
     cx.notify();
     let refused = to.clone();
     shell.call_or(
@@ -166,7 +165,6 @@ pub fn deliver_then<T: Send + 'static>(
             if let Some(composer) = to.composer(shell) {
                 composer.answered(true, window, cx);
             }
-            shell.watch_closely();
             done(shell, answer, window, cx);
         },
         move |shell, window, cx| {

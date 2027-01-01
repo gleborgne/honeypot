@@ -19,7 +19,7 @@ use crate::app::{Route, Shell};
 use crate::prefs;
 use crate::screens::{
     app_update, cut_notice, decision_queue, gauge, group_actions, machine_notice, new_task, points,
-    task_filter,
+    task_filter, thread,
 };
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
@@ -412,7 +412,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         });
         page = page.child(unfolds(group.title_key(), cards));
     }
-    if *board == Board::default() {
+    if shell.store.board_on_its_way() {
+        page = page.children(on_its_way(shell));
+    } else if *board == Board::default() {
         page = page.children(empty(shell, cx));
     }
     let shows = (as_list, shell.board.filter);
@@ -457,6 +459,26 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .children(floating::preview(drawn, width, height, cx))
         .children(notice::render(shell, cx))
         .into_any_element()
+}
+
+/// The place of the first cards, in grey, once the wait can be felt.
+fn on_its_way(shell: &Shell) -> Option<Stateful<Div>> {
+    (shell.store.since.elapsed() >= thread::waiting::PATIENCE).then(|| {
+        let card = |_| {
+            div()
+                .h(px(112.))
+                .flex_1()
+                .rounded(theme::radius_section())
+                .bg(c(theme::BORDER))
+        };
+        div()
+            .id("board-loading")
+            .aria_label(tr("ui.project.loading"))
+            .flex()
+            .gap_4()
+            .py_4()
+            .children((0..3).map(card))
+    })
 }
 
 /// `None` when the title already says that there is nothing, beside "Show everything".

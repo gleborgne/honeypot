@@ -1,10 +1,14 @@
 //! What git says about a working tree: what is not committed, the commits the main branch does
-//! not have, and which of them a remote has. Read-only, a handful of commands.
+//! not have, and which of them a remote has. Read-only, a handful of commands: starting one is
+//! what takes time, so those that do not need each other run side by side.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
+use std::thread::{ScopedJoinHandle, scope};
 
+use crate::bases::{Bases, Remotes};
+use crate::place_state::Kept;
 use crate::{GitError, Repo, Result};
 
 /// Commits described in a [`WorkState`]; the counts cover all of them.
@@ -50,6 +54,8 @@ pub struct OwnCommit {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorkState {
+    /// The commit it is on; `None` before the first one.
+    pub head: Option<String>,
     /// `None` when HEAD is detached.
     pub branch: Option<String>,
     /// Name of the main branch: the default one of the remote, else `main` or `master`.
@@ -65,78 +71,95 @@ pub struct WorkState {
     pub has_remote: bool,
 }
 
-/// The remote and the main branch of a repository.
-#[derive(Debug, Default)]
-pub(crate) struct Bases {
-    /// `origin`, else the first one.
-    pub remote: Option<String>,
-    pub main: Option<String>,
-    /// The local main branch and the one of the remote, those that exist (full ref names).
-    pub main_refs: Vec<String>,
+/// The commits of a [`WorkState`].
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Commits {
+    described: Vec<OwnCommit>,
+    unpushed: u32,
+    pushed: u32,
+    to_merge: u32,
+    behind_main: u32,
 }
 
-impl Bases {
-    pub fn is_main(&self, branch: Option<&str>) -> bool {
-        branch.is_some() && branch == self.main.as_deref()
-    }
+/// All that [`Commits`] depend on: the same again is the same answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Tips {
+    head: String,
+    on_main: bool,
+    has_remote: bool,
+    any_online: bool,
+    /// The main branch, here and on the remote.
+    main: Vec<String>,
+    /// [`crate::bases::Refs::stamp`].
+    refs: u64,
 }
+
+/// Lines added and removed, file by file.
+pub(crate) type Lines = Vec<(u32, u32)>;
 
 impl Repo {
-    pub(crate) fn bases(&self) -> Result<Bases> {
-        let remotes = self.git().arg("remote").text()?;
-        let remote = remotes
-            .lines()
-            .find(|r| *r == "origin")
-            .or_else(|| remotes.lines().next())
-            .map(str::to_owned);
-        let mut args = vec![
-            "for-each-ref".to_owned(),
-            "--format=%(refname)%09%(symref)".to_owned(),
-            "refs/heads".to_owned(),
-        ];
-        let prefix = remote.as_ref().map(|r| format!("refs/remotes/{r}/"));
-        if let Some(prefix) = &prefix {
-            args.extend(["HEAD", "main", "master"].map(|n| format!("{prefix}{n}")));
-        }
-        let text = self.git().args(&args).text()?;
-        let refs: HashMap<&str, &str> = text
-            .lines()
-            .map(|l| l.split_once('\t').unwrap_or((l, "")))
-            .collect();
-
-        let remote_ref = |name: &str| prefix.as_ref().map(|p| format!("{p}{name}"));
-        let default = remote_ref("HEAD")
-            .and_then(|head| refs.get(head.as_str()).copied())
-            .and_then(|target| target.strip_prefix(prefix.as_deref()?));
-        let exists = |name: &&str| {
-            refs.contains_key(format!("refs/heads/{name}").as_str())
-                || remote_ref(name).is_some_and(|r| refs.contains_key(r.as_str()))
-        };
-        let main = default
-            .or_else(|| ["main", "master"].into_iter().find(exists))
-            .map(str::to_owned);
-        let mut main_refs = Vec::new();
-        if let Some(main) = &main {
-            let local = format!("refs/heads/{main}");
-            if refs.contains_key(local.as_str()) {
-                main_refs.push(local);
-            }
-            if let Some(distant) = remote_ref(main)
-                && (default.is_some() || refs.contains_key(distant.as_str()))
-            {
-                main_refs.push(distant);
-            }
-        }
-        Ok(Bases {
-            remote,
-            main,
-            main_refs,
-        })
+    /// What git says about this working tree, read now. Read-only.
+    pub fn work_state(&self) -> Result<WorkState> {
+        Ok(self.look(None)?.0)
     }
 
-    /// What git says about this working tree. Read-only.
-    pub fn work_state(&self) -> Result<WorkState> {
-        let bases = self.bases()?;
+    /// `kept`: what an earlier look may answer.
+    pub(crate) fn look(&self, kept: Option<&Kept>) -> Result<(WorkState, Remotes)> {
+        let known = kept.and_then(Kept::remotes);
+        let (raw, refs, remotes) = scope(|scope| {
+            let refs = scope.spawn(|| self.branch_tips());
+            let remotes = match known {
+                Some(known) => Ok(known),
+                None => {
+                    let read = scope.spawn(|| self.remotes());
+                    let raw = self.read_status();
+                    let remotes = joined(read).inspect(|read| {
+                        kept.inspect(|kept| kept.keep_remotes(read));
+                    });
+                    return (raw, joined(refs), remotes);
+                }
+            };
+            (self.read_status(), joined(refs), remotes)
+        });
+        let (raw, refs, remotes) = (raw?, refs?, remotes?);
+        let bases = Bases::of(&remotes, &refs);
+        let status = Status::parse(&raw)?;
+        let mut state = WorkState {
+            has_remote: bases.remote.is_some(),
+            head: status.head,
+            branch: status.branch,
+            files: status.files,
+            ..WorkState::default()
+        };
+        let tips = (state.head.clone()).map(|head| Tips {
+            head,
+            on_main: bases.is_main(state.branch.as_deref()),
+            has_remote: state.has_remote,
+            any_online: refs.any_online,
+            main: (bases.main_refs.iter())
+                .filter_map(|name| refs.commit(name).map(str::to_owned))
+                .collect(),
+            refs: refs.stamp,
+        });
+        let files = &state.files;
+        let (lines, commits) = scope(|scope| {
+            let commits = tips.map(|tips| scope.spawn(move || self.commits(tips, kept)));
+            let born = commits.is_some();
+            let lines = self.lines(files, &raw, born, kept);
+            (lines, commits.map(joined).transpose())
+        });
+        for (file, (added, removed)) in state.files.iter_mut().zip(lines?) {
+            (file.added, file.removed) = (added, removed);
+        }
+        let commits = commits?.unwrap_or_default();
+        state.commits = commits.described;
+        (state.unpushed, state.pushed) = (commits.unpushed, commits.pushed);
+        (state.to_merge, state.behind_main) = (commits.to_merge, commits.behind_main);
+        state.main = bases.main;
+        Ok((state, remotes))
+    }
+
+    fn read_status(&self) -> Result<String> {
         let raw = self
             .git()
             .env("GIT_OPTIONAL_LOCKS", "0")
@@ -145,24 +168,24 @@ impl Repo {
             .arg("--untracked-files=all")
             .run()?
             .stdout;
-        let status = Status::parse(&String::from_utf8_lossy(&raw))?;
-        let mut state = WorkState {
-            has_remote: bases.remote.is_some(),
-            branch: status.branch,
-            files: status.files,
-            ..WorkState::default()
-        };
-        self.count_lines(&mut state.files, status.born)?;
-        if status.born {
-            self.read_commits(&bases, &mut state)?;
-        }
-        state.main = bases.main;
-        Ok(state)
+        Ok(String::from_utf8_lossy(&raw).into_owned())
     }
 
-    fn count_lines(&self, files: &mut [ChangedPath], born: bool) -> Result<()> {
+    /// The lines of each file. `status`: what git said of them.
+    fn lines(
+        &self,
+        files: &[ChangedPath],
+        status: &str,
+        born: bool,
+        kept: Option<&Kept>,
+    ) -> Result<Lines> {
         if files.is_empty() {
-            return Ok(());
+            return Ok(Lines::new());
+        }
+        // Before the files are read: one written meanwhile is another one next time.
+        let seen = kept.and_then(|kept| kept.seen(&self.root, status, files));
+        if let Some(known) = seen.and_then(|seen| kept?.lines(seen)) {
+            return Ok(known);
         }
         let mut counts = HashMap::new();
         if born {
@@ -176,76 +199,91 @@ impl Repo {
             counts = parse_numstat(&String::from_utf8_lossy(&raw));
         }
         let mut budget = MAX_COUNTED;
-        for file in files {
-            if let Some((added, removed)) = counts.get(&file.path) {
-                (file.added, file.removed) = (*added, *removed);
-            } else if file.change == Change::Added && budget > 0 {
-                budget -= 1;
-                file.added = lines_of(&self.root.join(&file.path));
-            }
+        let lines: Lines = files
+            .iter()
+            .map(|file| {
+                if let Some(counted) = counts.get(&file.path) {
+                    *counted
+                } else if file.change == Change::Added && budget > 0 {
+                    budget -= 1;
+                    (lines_of(&self.root.join(&file.path)), 0)
+                } else {
+                    (0, 0)
+                }
+            })
+            .collect();
+        if let (Some(kept), Some(seen)) = (kept, seen) {
+            kept.keep_lines(seen, &lines);
         }
-        Ok(())
+        Ok(lines)
     }
 
-    fn read_commits(&self, bases: &Bases, state: &mut WorkState) -> Result<()> {
-        let on_main = bases.is_main(state.branch.as_deref());
-        if on_main && bases.remote.is_none() {
-            return Ok(());
+    fn commits(&self, tips: Tips, kept: Option<&Kept>) -> Result<Commits> {
+        if tips.on_main && !tips.has_remote {
+            return Ok(Commits::default());
         }
+        if let Some(known) = kept.and_then(|kept| kept.commits(&tips)) {
+            return Ok(known);
+        }
+        let commits = self.read_commits(&tips)?;
+        if let Some(kept) = kept {
+            kept.keep_commits(tips, &commits);
+        }
+        Ok(commits)
+    }
+
+    fn read_commits(&self, tips: &Tips) -> Result<Commits> {
+        let Tips { head, on_main, .. } = tips;
         let mut log = self
             .git()
-            .args(["log", "-z", "--no-show-signature"])
-            .arg("--format=%H%x1f%h%x1f%s%x1f%an%x1f%ct")
-            .args(["HEAD", "--not"]);
-        log = if on_main {
-            log.arg("--remotes")
+            .args(["log", "-z", "--no-show-signature", "--left-right"])
+            .arg("--format=%m%H%x1f%h%x1f%s%x1f%an%x1f%ct");
+        log = if *on_main {
+            log.args([head, "--not", "--remotes"])
+        } else if tips.main.is_empty() {
+            log.arg(head)
         } else {
-            log.args(&bases.main_refs)
+            // What one side has and the other has not: `>` for ours, `<` for theirs.
+            log.args(tips.main.iter().map(|main| format!("{main}...{head}")))
         };
         let raw = log.arg("--").run()?.stdout;
         let text = String::from_utf8_lossy(&raw);
-        let own: Vec<&str> = text.split('\0').filter(|l| !l.is_empty()).collect();
+        let records = text.split('\0').filter(|l| !l.is_empty());
+        let (theirs, own): (Vec<&str>, Vec<&str>) = records.partition(|l| l.starts_with('<'));
         let own_count = count(own.len());
 
-        let mut only_here = HashSet::new();
-        if !own.is_empty() && !on_main {
+        let mut only_here = None;
+        if !own.is_empty() && !on_main && tips.any_online {
             let ids = self
                 .git()
-                .args(["rev-list", "HEAD", "--not", "--remotes"])
-                .args(&bases.main_refs)
+                .args(["rev-list", head, "--not", "--remotes"])
+                .args(&tips.main)
                 .arg("--")
                 .text()?;
-            only_here = ids.lines().map(str::to_owned).collect();
+            only_here = Some(ids.lines().map(str::to_owned).collect::<HashSet<_>>());
         }
-        state.unpushed = if on_main {
-            own_count
-        } else {
-            count(only_here.len())
-        };
-        state.pushed = own_count.saturating_sub(state.unpushed);
-        state.to_merge = if on_main { 0 } else { own_count };
-        state.commits = own
+        let unpushed = only_here.as_ref().map_or(own_count, |ids| count(ids.len()));
+        let described = own
             .iter()
             .take(MAX_COMMITS)
             .map(|line| {
-                let mut commit = parse_commit(line)?;
-                commit.pushed = !on_main && !only_here.contains(&commit.id);
+                let mut commit = parse_commit(line.get(1..).unwrap_or_default())?;
+                commit.pushed = (only_here.as_ref()).is_some_and(|ids| !ids.contains(&commit.id));
                 Ok(commit)
             })
             .collect::<Result<_>>()?;
-        if !on_main && !bases.main_refs.is_empty() {
-            let text = self
-                .git()
-                .args(["rev-list", "--count"])
-                .args(&bases.main_refs)
-                .args(["--not", "HEAD", "--"])
-                .text()?;
-            state.behind_main = text
-                .parse()
-                .map_err(|_| GitError::Parse(format!("rev-list --count: {text}")))?;
-        }
-        Ok(())
+        Ok(Commits {
+            described,
+            unpushed,
+            pushed: own_count.saturating_sub(unpushed),
+            to_merge: if *on_main { 0 } else { own_count },
+            behind_main: count(theirs.len()),
+        })
     }
+}
+
+fn joined<T>(thread: ScopedJoinHandle<'_, T>) -> T {
+    (thread.join()).unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
 fn count(n: usize) -> u32 {
@@ -276,8 +314,8 @@ pub(crate) fn parse_commit(line: &str) -> Result<OwnCommit> {
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Status {
     branch: Option<String>,
-    /// HEAD has a commit.
-    born: bool,
+    /// `None` before the first commit.
+    head: Option<String>,
     files: Vec<ChangedPath>,
 }
 
@@ -293,7 +331,7 @@ impl Status {
                     if let Some(head) = rest.strip_prefix("branch.head ") {
                         out.branch = (head != "(detached)").then(|| head.to_owned());
                     } else if let Some(id) = rest.strip_prefix("branch.oid ") {
-                        out.born = id != "(initial)";
+                        out.head = (id != "(initial)").then(|| id.to_owned());
                     }
                 }
                 "1" => {
@@ -401,7 +439,7 @@ mod tests {
             u UU N... 100644 100644 100644 100644 aa bb cc both.txt\0\
             ? back.txt\0? extra/file\0";
         let status = Status::parse(text).unwrap();
-        assert!(!status.born);
+        assert_eq!(status.head, None);
         assert_eq!(status.branch.as_deref(), Some("topic"));
         let files: Vec<(&str, Change)> = status
             .files
