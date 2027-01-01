@@ -5,18 +5,19 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::new_agent;
-use super::{agent_list, files_drawer, git_actions, git_drawer, reload};
+use super::{agent_list, files_drawer, git_actions, git_drawer, git_pulls, reload};
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::points::note_at;
-use crate::screens::task_filter;
+use crate::screens::{cut_notice, task_filter};
 use honeypot_ui::components::*;
-use honeypot_ui::i18n::{tr, trn};
+use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Row, agent_words};
-use honeypot_view::branches;
+use honeypot_view::branches::{self, Step};
 use honeypot_view::points;
 use honeypot_view::row_actions::{LaunchBlocker, launch_blocker};
+use honeypot_view::task_pulls;
 use honeypot_view::thread::{self as model, AgentGroup, AgentState};
 
 /// The folded column.
@@ -114,10 +115,19 @@ fn agents_note(groups: &[AgentGroup]) -> Option<Note> {
 }
 
 fn git_note(shell: &Shell) -> Option<Note> {
-    let note = branches::note(&shell.thread.places, git_actions::conflict_count(shell))?;
+    let note = branches::note(&shell.thread.places, git_actions::conflict_count(shell));
+    let pulls = task_pulls::note(&git_pulls::rows(shell));
+    let alert = note.as_ref().is_some_and(|note| note.alert);
+    // What waits for the human comes first; without it, an open pull request is the news.
+    let text = match (note, pulls) {
+        (Some(note), Some(pulls)) if alert => format!("{}, {pulls}", note.text),
+        (_, Some(pulls)) => pulls,
+        (Some(note), None) => note.text,
+        (None, None) => return None,
+    };
     Some(Note {
-        text: note.text.into(),
-        alert: note.alert,
+        text: text.into(),
+        alert,
     })
 }
 
@@ -164,7 +174,7 @@ pub(super) fn column(
             Drawer::Git => (
                 git_note(shell).filter(|_| !open),
                 open.then(|| git_drawer::git(shell, cx).into_any_element()),
-                None,
+                push_button(shell, cx),
             ),
             Drawer::Files => (
                 None,
@@ -205,6 +215,31 @@ pub(super) fn column(
         });
     }
     column
+}
+
+/// Sends the commits that wait, also while the section is closed: it opens on the question.
+fn push_button(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
+    let repos = branches::repos(&shell.thread.places);
+    let branch = branches::to_push(&repos)?;
+    let lines = vec![
+        branch.step_label(Step::Push).into(),
+        trf(
+            "ui.thread.git.push_now",
+            &[("branch", branch.title.clone())],
+        ),
+    ];
+    let push = square_button("git-push", AppIcon::Push, lines, SquareKind::Ghost).size(px(36.));
+    let push = if cut_notice::open_is_quiet(shell) {
+        disabled(push)
+    } else {
+        let place = branch.place.id.clone();
+        push.on_click(cx.listener(move |this, _, window, cx| {
+            Drawer::Git.open();
+            git_actions::ask_push(this, &place, window, cx);
+            reload(this);
+        }))
+    };
+    Some(div().flex_none().child(push))
 }
 
 fn fold_button(cx: &mut Context<Shell>) -> Stateful<Div> {

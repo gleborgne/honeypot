@@ -24,15 +24,10 @@ use honeypot_view::thread::{BatchFact, Opens};
 /// The bar at the left of what is selected.
 const BAR: f32 = 5.;
 
-pub(super) fn render(
-    shell: &Shell,
-    shown: &Shown,
-    window: &Window,
-    cx: &mut Context<Shell>,
-) -> Stateful<Div> {
+pub(super) fn render(shell: &Shell, shown: &Shown, cx: &mut Context<Shell>) -> Stateful<Div> {
     let column = &shown.column;
     let old = shell.review.review.as_deref();
-    let split = shell.review.changes.is_split(window);
+    let split = shell.review.changes.is_split();
     let mut all: Vec<AnyElement> = Vec::new();
     all.extend((column.batch.as_ref()).map(|block| batch(shell, block, cx).into_any_element()));
     all.extend((column.requests.as_ref()).map(|list| {

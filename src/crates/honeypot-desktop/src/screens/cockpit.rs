@@ -32,7 +32,6 @@ mod steps;
 mod tabs;
 mod technical;
 
-pub use diff_tab::diff_row_element;
 use main_area::main_area;
 pub use technical::technical;
 

@@ -1,5 +1,6 @@
 //! The verdict banner, the list of changed files and the diff layout switch.
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::app::Shell;
@@ -67,18 +68,9 @@ pub(super) fn verdict_banner(verdict: Option<&VerdictView>) -> Div {
 }
 
 /// The changed files with their counts; a click jumps to the file in the diff.
-pub(super) fn file_list(
-    shell: &Shell,
-    diff: &DiffData,
-    split: bool,
-    cx: &mut Context<Shell>,
-) -> Stateful<Div> {
+pub(super) fn file_list(shell: &Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
     let changes = &shell.review.changes;
-    let starts = if split {
-        &changes.split_starts
-    } else {
-        &changes.unified_starts
-    };
+    let current = changes.current_file();
     let mut list = div()
         .id("review-files")
         .flex()
@@ -89,8 +81,9 @@ pub(super) fn file_list(
         .border_r_1()
         .border_color(c(theme::BORDER))
         .overflow_y_scroll();
-    for (ix, file) in diff.files.iter().enumerate() {
-        let line = starts.get(ix).copied().unwrap_or_default();
+    for (ix, file) in changes.shown().diff().files.iter().enumerate() {
+        let here = ix == current;
+        let read = changes.read.is_read(ix);
         let name = file_name(&file.path).to_owned();
         let path = file_path(file);
         let count = shell.review.comments.list.in_file(&path);
@@ -115,6 +108,10 @@ pub(super) fn file_list(
                 .py_2()
                 .cursor_pointer()
                 .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+                .when(here, |row| {
+                    row.bg(c(theme::SURFACE_MUTED))
+                        .font_weight(FontWeight::SEMIBOLD)
+                })
                 .text_size(theme::text_meta())
                 .child(
                     div()
@@ -122,9 +119,20 @@ pub(super) fn file_list(
                         .min_w_0()
                         .truncate()
                         .text_size(theme::text_secondary())
-                        .text_color(c(theme::TEXT))
+                        .text_color(c(if read {
+                            theme::TEXT_SUBTLE
+                        } else {
+                            theme::TEXT
+                        }))
                         .child(name),
                 )
+                .children(read.then(|| {
+                    div().flex_none().child(icon_colored(
+                        AppIcon::Check,
+                        ICON_SMALL,
+                        theme::SUCCESS,
+                    ))
+                }))
                 .children(commented)
                 .child(
                     div()
@@ -139,7 +147,7 @@ pub(super) fn file_list(
                         .child(format!("−{}", file.removed)),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.review.changes.show_row(line, split);
+                    this.review.changes.show_file(ix);
                     cx.notify();
                 })),
             path.into(),
@@ -190,8 +198,8 @@ pub(super) fn layout_toggle(split: bool, cx: &mut Context<Shell>) -> Div {
                 tr("ui.review.diff_unified"),
                 !split,
             )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.review.changes.prefer_unified = true;
+            .on_click(cx.listener(|_, _, _, cx| {
+                prefs::set_review_unified(true);
                 cx.notify();
             })),
         )
@@ -202,8 +210,8 @@ pub(super) fn layout_toggle(split: bool, cx: &mut Context<Shell>) -> Div {
                 tr("ui.review.diff_split"),
                 split,
             )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.review.changes.prefer_unified = false;
+            .on_click(cx.listener(|_, _, _, cx| {
+                prefs::set_review_unified(false);
                 cx.notify();
             })),
         )

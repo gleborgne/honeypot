@@ -309,10 +309,8 @@ pub fn action_bar(
             bar = bar.child(copy_square(&card.id, cx));
         }
         bar = bar.children(row_actions::page_buttons(shell, &card.id, true, cx));
-        bar = bar.children(close_task::close_button(card, status, true, cx));
-        // Nobody works: it goes without being stopped first.
-        let over = close_task::can_close(Some(status)) || (waits && !works);
-        return bar.children(over.then(|| delete_task::delete_square(&card.id, &card.title, cx)));
+        bar = bar.child(close_task::close_button(card, true, cx));
+        return bar.child(delete_task::delete_square(&card.id, &card.title, cx));
     }
     // Opening, as icons: edit, IDE, terminal, folder; "Close" last.
     let mut tools = div().flex().items_center().gap_0p5();
@@ -374,10 +372,8 @@ pub fn action_bar(
             );
     }
     tools = tools.children(row_actions::page_buttons(shell, &card.id, false, cx));
-    tools = tools.children(close_task::close_button(card, status, false, cx));
-    if close_task::can_close(Some(status)) {
-        tools = tools.child(delete_task::delete_icon(&card.id, &card.title, cx));
-    }
+    tools = tools.child(close_task::close_button(card, false, cx));
+    tools = tools.child(delete_task::delete_icon(&card.id, &card.title, cx));
     bar.child(div().w(px(1.)).h(px(20.)).mx_1().bg(c(theme::BORDER)))
         .child(tools)
 }

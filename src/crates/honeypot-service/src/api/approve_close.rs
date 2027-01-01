@@ -62,7 +62,7 @@ pub async fn approve_and_close(
         decided,
     }) = approved
     else {
-        return tasks::close(State(state), Path(path)).await;
+        return tasks::close(State(state), Path(path), Default::default()).await;
     };
     if decided.open == Some(OpenChoice::SendBack) {
         return tasks::still_open(&state.core, &task, decided).map(Json);
@@ -80,7 +80,7 @@ pub async fn approve_and_close(
     for run in &runs {
         finished(&state.core, run).await?;
     }
-    let Json(mut report) = tasks::close(State(state), Path(path)).await?;
+    let Json(mut report) = tasks::close(State(state), Path(path), Default::default()).await?;
     if decided.message.is_some() {
         return Err(delivery::unsent(true));
     }

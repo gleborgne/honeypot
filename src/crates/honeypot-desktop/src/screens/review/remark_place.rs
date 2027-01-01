@@ -64,7 +64,7 @@ pub(super) fn follow(shell: &mut Shell, window: &Window, cx: &mut Context<Shell>
         }
         Some((_, RemarkTarget::Code { repo, path, line })) => {
             shell.review.remark.criterion = None;
-            let shown = show_line(shell, repo.as_deref(), &path, line, window, cx);
+            let shown = show_line(shell, repo.as_deref(), &path, line, cx);
             if let (Err(why), Some(task)) = (shown, review) {
                 say_lost(task, why, &path, window, cx);
             }
@@ -89,11 +89,10 @@ fn show_line(
     repo: Option<&str>,
     path: &str,
     line: Option<u32>,
-    window: &Window,
     cx: &mut Context<Shell>,
 ) -> Result<(), Lost> {
-    let split = shell.review.changes.is_split(window);
-    let split = guided::whole(shell, split, window);
+    let split = shell.review.changes.is_split();
+    let split = guided::whole(shell, split);
     let view = &shell.review.changes;
     let path = named_file(view.all().diff(), repo, path)?;
     let lines = line.map(|n| NoteLines {

@@ -87,6 +87,8 @@ struct Prefs {
     review_files_width: Option<f32>,
     /// That list is folded; `None`: by the room there is.
     review_files_folded: Option<bool>,
+    /// The code of a review is in one column, even where two would fit.
+    review_unified: bool,
     /// How wide the conversations are.
     reading_width: ReadingWidth,
     /// The last place read in the conversation of each agent, the latest read at the end.
@@ -140,6 +142,7 @@ impl Default for Prefs {
             summary_width: None,
             review_files_width: None,
             review_files_folded: None,
+            review_unified: false,
             reading_width: ReadingWidth::default(),
             last_seen: Vec::new(),
             groups_folded: Vec::new(),
@@ -465,6 +468,19 @@ pub fn set_review_files_folded(folded: bool) {
     let mut st = state();
     load(&mut st);
     st.prefs.review_files_folded = Some(folded);
+    save(st);
+}
+
+pub fn review_unified() -> bool {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.review_unified
+}
+
+pub fn set_review_unified(unified: bool) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.review_unified = unified;
     save(st);
 }
 

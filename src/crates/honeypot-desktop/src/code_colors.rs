@@ -4,6 +4,7 @@
 //! at once in the colour of the text, then get their colours.
 
 use std::cell::Cell;
+use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use gpui_kit::component::Theme as KitTheme;
@@ -87,12 +88,29 @@ impl CodeColors {
 
     /// The text of the line `ix`, in colours once they are known.
     pub fn text(&self, ix: usize, text: &str) -> StyledText {
+        self.text_marked(ix, text, None)
+    }
+
+    /// [`Self::text`], with some of it on a ground of its own.
+    pub fn text_marked(
+        &self,
+        ix: usize,
+        text: &str,
+        mark: Option<(Range<usize>, Hsla)>,
+    ) -> StyledText {
         let pieces = self.painted.get().and_then(|lines| lines.get(ix));
         let styles = pieces.into_iter().flatten().map(|(range, word)| {
             let color = c(word_color(*word));
             (range.clone(), HighlightStyle::color(color))
         });
-        StyledText::new(text.to_owned()).with_highlights(styles)
+        let marks = mark.map(|(range, ground)| {
+            let style = HighlightStyle {
+                background_color: Some(ground),
+                ..Default::default()
+            };
+            (range, style)
+        });
+        StyledText::new(text.to_owned()).with_highlights(combine_highlights(styles, marks))
     }
 }
 

@@ -2,11 +2,14 @@
 //! column or two.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use gpui_kit::*;
 
+use super::file_bar;
+use super::guided::FILE_HEAD;
 use super::selection::{self, diff_row};
-use super::verdict_and_files::{file_list, files_toggle, layout_toggle};
+use super::verdict_and_files::file_list;
 use crate::app::Shell;
 use crate::code_colors::CodeColors;
 use crate::prefs;
@@ -15,9 +18,9 @@ use crate::screens::side_edge;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
-use honeypot_ui::layout;
 use honeypot_ui::theme::{self, c};
 use honeypot_ui::view_switch::segmented;
+use honeypot_view::review_files::{ReadFiles, file_of_row};
 use honeypot_view::review_places::{Anchor, Changes};
 use honeypot_view::review_selection::Selection;
 use honeypot_view::thread::{Side, fit_files};
@@ -34,6 +37,10 @@ pub(super) enum Under {
     Editor(Anchor),
 }
 
+/// Where the human is in the code, in one column and in two.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ReadPlace([ListOffset; 2]);
+
 pub(super) struct DiffView {
     all: Changes,
     /// The changes since the last review, when its code is still known.
@@ -49,10 +56,13 @@ pub(super) struct DiffView {
     /// First line of each file in `lines`, then in `split_rows` (file list jumps).
     pub(super) unified_starts: Vec<usize>,
     pub(super) split_starts: Vec<usize>,
-    /// The user chose the unified view on a wide window (side by side is the default there).
-    /// Kept while the app runs, not across restarts.
-    pub(super) prefer_unified: bool,
-    /// The code of one request: one column, one number per line.
+    /// The words that changed inside a line, by flat line.
+    changed: HashMap<usize, Range<usize>>,
+    /// The files the human marked as read.
+    pub(super) read: ReadFiles,
+    /// The width of the code and its files.
+    room: f32,
+    /// The code of one request, not all of it.
     pub(super) one_column: bool,
     /// What is said beside the path of a file changed by hand, by repository and path.
     pub(super) by_hand: HashMap<(String, String), String>,
@@ -79,7 +89,9 @@ impl DiffView {
             split_list: rows(),
             unified_starts: vec![],
             split_starts: vec![],
-            prefer_unified: false,
+            changed: HashMap::new(),
+            read: ReadFiles::default(),
+            room: 0.,
             one_column: false,
             by_hand: HashMap::new(),
             selection: None,
@@ -146,13 +158,9 @@ impl DiffView {
             return;
         }
         // The human may be reading: what they look at does not jump to the top.
-        let tops = [&self.list, &self.split_list].map(|rows| rows.logical_scroll_top());
+        let place = self.place();
         self.fill();
-        for (rows, top) in [&self.list, &self.split_list].into_iter().zip(tops) {
-            if top.item_ix < rows.item_count() {
-                rows.scroll_to(top);
-            }
-        }
+        self.go_back(place);
     }
 
     /// Whether the head of a file, or some of its lines, is on screen.
@@ -182,6 +190,8 @@ impl DiffView {
         self.colors = CodeColors::of_diff(&diff);
         self.unified_starts = diff_split::unified_starts(&diff);
         (self.split_rows, self.split_starts) = diff_split::split_rows(&diff);
+        self.changed = diff_split::changed_words(&self.split_rows);
+        self.read.show(&diff);
         self.selection = None;
         self.dragging = false;
         let row = px(theme::ROW_HEIGHT);
@@ -190,27 +200,106 @@ impl DiffView {
             .reset_with_uniform_height(self.split_rows.len(), row);
     }
 
-    /// Side by side only where both halves keep a readable width.
-    pub(super) fn is_split(&self, window: &Window) -> bool {
-        is_wide(window) && !self.prefer_unified && !self.one_column
+    /// The width the code and its files have. To call before anything asks [`Self::is_split`].
+    pub(super) fn set_room(&mut self, room: f32) {
+        self.room = room;
+    }
+
+    fn has_several_files(&self) -> bool {
+        self.shown().diff().files.len() > 1
+    }
+
+    /// Both halves would keep a readable width.
+    pub(super) fn may_split(&self) -> bool {
+        let files = self.has_several_files() && !files_folded(self.room);
+        let files = if files { files_width(self.room) } else { 0. };
+        self.room - files >= TWO_COLUMNS
+    }
+
+    pub(super) fn is_split(&self) -> bool {
+        self.may_split() && !prefs::review_unified()
+    }
+
+    /// The code of a line, with the words that changed on a stronger ground.
+    pub(super) fn code_text(&self, flat: usize, kind: DiffKind, text: &str) -> StyledText {
+        let words = self.changed.get(&flat).cloned();
+        let ground = c(viewmodel::diff_colors(kind).1).opacity(0.22);
+        self.colors
+            .text_marked(flat, text, words.map(|words| (words, ground)))
+    }
+
+    /// The file under the eyes.
+    pub(super) fn current_file(&self) -> usize {
+        let split = self.is_split();
+        let row = self.rows(split).logical_scroll_top().item_ix;
+        file_of_row(self.starts(split), row)
+    }
+
+    pub(super) fn is_at_top_of_file(&self) -> bool {
+        let split = self.is_split();
+        let top = self.rows(split).logical_scroll_top();
+        top.offset_in_item <= px(0.) && self.starts(split).contains(&top.item_ix)
+    }
+
+    /// Does nothing after the last file.
+    pub(super) fn show_file(&self, file: usize) {
+        let split = self.is_split();
+        if let Some(row) = self.starts(split).get(file) {
+            self.show_row(*row, split);
+        }
+    }
+
+    fn starts(&self, split: bool) -> &[usize] {
+        if split {
+            &self.split_starts
+        } else {
+            &self.unified_starts
+        }
+    }
+
+    pub(super) fn place(&self) -> ReadPlace {
+        ReadPlace([&self.list, &self.split_list].map(|rows| rows.logical_scroll_top()))
+    }
+
+    /// Where the human was, if the code still goes that far.
+    pub(super) fn go_back(&self, place: ReadPlace) {
+        for (rows, top) in [&self.list, &self.split_list].into_iter().zip(place.0) {
+            if top.item_ix < rows.item_count() {
+                rows.scroll_to(top);
+            }
+        }
     }
 
     fn rows(&self, split: bool) -> &ListState {
         if split { &self.split_list } else { &self.list }
     }
 
-    /// Scrolls the changes to a row of the view on screen.
+    /// Scrolls the changes to a row of the view on screen: right under the bar of the file.
     pub(super) fn show_row(&self, row: usize, split: bool) {
-        self.rows(split).scroll_to(ListOffset {
+        let rows = self.rows(split);
+        rows.scroll_to(ListOffset {
             item_ix: row,
             offset_in_item: px(0.),
         });
+        // The path of a file is under the bar, which says the same.
+        if self.starts(split).binary_search(&row).is_err() {
+            rows.scroll_by(px(-FILE_HEAD));
+        }
     }
 
     /// Scrolls just enough to see a flat line.
     pub(super) fn reveal(&self, flat: usize, split: bool) {
-        if let Some(row) = self.row_of(flat, split) {
-            self.rows(split).scroll_to_reveal_item(row);
+        let Some(row) = self.row_of(flat, split) else {
+            return;
+        };
+        let rows = self.rows(split);
+        let hidden = rows
+            .bounds_for_item(row)
+            .is_none_or(|line| line.top() < rows.viewport_bounds().top() + px(FILE_HEAD));
+        if row <= rows.logical_scroll_top().item_ix + 3 && hidden {
+            self.show_row(row, split);
+        } else {
+            rows.scroll_to_reveal_item(row);
         }
     }
 
@@ -261,12 +350,8 @@ impl DiffView {
     }
 }
 
-fn is_wide(window: &Window) -> bool {
-    layout::Breakpoint::of(window) == layout::Breakpoint::Wide
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Range {
+enum Shown {
     All,
     Since,
 }
@@ -275,13 +360,13 @@ enum Range {
 fn range_switch(view: &DiffView, cx: &mut Context<Shell>) -> Option<Div> {
     view.since()?;
     let current = if view.shows_since() {
-        Range::Since
+        Shown::Since
     } else {
-        Range::All
+        Shown::All
     };
     let choices = [
-        (Range::All, AppIcon::Diff, tr("ui.review.since.all")),
-        (Range::Since, AppIcon::Waiting, tr("ui.review.since.last")),
+        (Shown::All, AppIcon::Diff, tr("ui.review.since.all")),
+        (Shown::Since, AppIcon::Waiting, tr("ui.review.since.last")),
     ];
     Some(segmented(
         "review-range",
@@ -289,7 +374,7 @@ fn range_switch(view: &DiffView, cx: &mut Context<Shell>) -> Option<Div> {
         &choices,
         cx,
         |shell: &mut Shell, range, _, cx| {
-            shell.review.show_since(range == Range::Since, cx);
+            shell.review.show_since(range == Shown::Since, cx);
             cx.notify();
         },
     ))
@@ -339,70 +424,74 @@ fn note(text: String) -> Div {
         .child(div().flex_1().min_w_0().child(text))
 }
 
-/// The lines, one under the other, with nothing around: the code of one request.
-pub(super) fn one_column(shell: &mut Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
-    selection::fit_columns(&mut shell.review.changes, false);
+/// The code with the bar of its file on top, and the files at its left. `room`: the width of all
+/// of it.
+pub(super) fn code(shell: &mut Shell, room: f32, cx: &mut Context<Shell>) -> Div {
+    let split = shell.review.changes.is_split();
+    selection::fit_columns(&mut shell.review.changes, split);
     shell.review.changes.colors.start(cx);
     let view = &shell.review.changes;
+    let folded = view.has_several_files().then(|| files_folded(room));
+    let files = (folded == Some(false)).then(|| {
+        let width = files_width(room);
+        let files = file_list(shell, cx).w(px(width));
+        let column = div().h_full().child(files);
+        side_edge::with_edge(Side::ReviewFiles, width, column, cx)
+    });
+    let view = &shell.review.changes;
     let entity = cx.entity();
-    let rows = list(view.list.clone(), move |ix, _, cx| {
-        diff_row(&entity, ix, false, cx)
+    let rows = list(view.rows(split).clone(), move |ix, _, cx| {
+        diff_row(&entity, ix, split, cx)
     })
     .size_full();
     // On what is around: a list does not hand its own text style to its rows.
-    selection::surface(view, rows, cx)
-        .min_h_0()
+    let rows = selection::surface(view, rows, cx)
         .font_family(theme::mono())
-        .text_size(theme::text_secondary())
+        .text_size(theme::text_log());
+    let lines = div()
+        .relative()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .flex()
+        .child(rows)
+        .children(file_bar::render(shell, folded, cx));
+    div().flex_1().min_h_0().flex().children(files).child(lines)
 }
 
-/// With less, the list of the files leaves its place to the code until the human asks for it.
-const ROOM_FOR_FILES: f32 = 820.;
+/// The width the code needs for two columns. With less, the list of the files leaves its place too,
+/// until the human asks for it.
+const TWO_COLUMNS: f32 = 1000.;
+
+fn files_width(room: f32) -> f32 {
+    fit_files(room, prefs::side_width(Side::ReviewFiles))
+}
+
+fn files_folded(room: f32) -> bool {
+    prefs::review_files_folded().unwrap_or(room - files_width(room) < TWO_COLUMNS)
+}
 
 /// `room`: the width left by the other column.
 pub(super) fn pane(
     shell: &mut Shell,
     review: &ReviewView,
     room: f32,
-    window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Div {
-    let split = shell.review.changes.is_split(window);
-    selection::fit_columns(&mut shell.review.changes, split);
-    shell.review.changes.colors.start(cx);
     let view = &shell.review.changes;
-    let diff = view.shown().diff().clone();
-    let totals = viewmodel::diff_totals(&diff);
+    let totals = viewmodel::diff_totals(view.shown().diff());
     let range = range_switch(view, cx);
     let notes = review.code.last_review.as_ref();
     let notes = notes.map(|last| base_notes(view, last)).unwrap_or_default();
-    let toggle = is_wide(window).then(|| layout_toggle(split, cx));
-    let several = diff.files.len() > 1;
-    let folded = prefs::review_files_folded().unwrap_or(room < ROOM_FOR_FILES);
-    let fold = several.then(|| files_toggle(folded, cx));
-    let files = (several && !folded).then(|| {
-        let files_width = fit_files(room, prefs::side_width(Side::ReviewFiles));
-        let files = file_list(shell, &diff, split, cx).w(px(files_width));
-        let column = div().h_full().child(files);
-        side_edge::with_edge(Side::ReviewFiles, files_width, column, cx)
-    });
-    let view = &shell.review.changes;
-    let content = if diff.files.is_empty() && view.shows_since() {
-        empty_state_icon(AppIcon::Diff, tr("ui.review.since.nothing")).into_any_element()
-    } else {
-        let entity = cx.entity();
-        let rows = list(view.rows(split).clone(), move |ix, _, cx| {
-            diff_row(&entity, ix, split, cx)
-        })
-        .size_full();
-        selection::surface(view, rows, cx)
-            .font_family(theme::mono())
-            .text_size(theme::text_log())
-            .into_any_element()
+    let nothing = totals.files == 0 && view.shows_since();
+    let shows = (view.shows_since(), view.is_split());
+    let changes = match nothing {
+        true => div().flex_1().min_h_0().flex().child(empty_state_icon(
+            AppIcon::Diff,
+            tr("ui.review.since.nothing"),
+        )),
+        false => code(shell, room, cx),
     };
-    let shows = (view.shows_since(), view.prefer_unified);
-    let changes = div().flex_1().min_h_0().flex();
-    let changes = changes.children(files).child(content);
     div()
         .flex_1()
         .min_w_0()
@@ -421,7 +510,6 @@ pub(super) fn pane(
                 .min_h(px(44.))
                 .border_b_1()
                 .border_color(c(theme::BORDER))
-                .children(fold)
                 .children(range)
                 .child(div().flex_1().min_w(px(140.)).child(muted(trf(
                     "ui.diff.stats",
@@ -430,8 +518,7 @@ pub(super) fn pane(
                         ("added", totals.added.to_string()),
                         ("removed", totals.removed.to_string()),
                     ],
-                ))))
-                .children(toggle),
+                )))),
         )
         .children(notes.into_iter().map(note))
         .child(

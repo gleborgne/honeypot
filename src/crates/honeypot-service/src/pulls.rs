@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use honeypot_core::projection::TaskRecord;
 use honeypot_core::pull_request::{
-    FollowedPull, MAX_FIXES, ProjectPulls, PullRules, PullTests, Repair,
+    FollowedPull, MAX_FIXES, PastPull, ProjectPulls, PullEnd, PullRules, PullTests, Repair,
 };
 use honeypot_core::{ExecutionId, ProjectId, TaskId};
 use honeypot_engine::PushRequest;
@@ -76,8 +76,10 @@ fn change<T>(
         let done = change(&mut all);
         write_json(&file_of(core, project), &all).map_err(ApiError::internal)?;
         // The time of the reading alone is no news.
-        let changed =
-            (&before.rules, &before.pulls, &before.error) != (&all.rules, &all.pulls, &all.error);
+        let changed = ProjectPulls {
+            read_at: all.read_at,
+            ..before
+        } != all;
         (done, changed)
     };
     if changed {
@@ -90,6 +92,26 @@ fn change<T>(
 
 pub(crate) fn set_rules(core: &Core, project: &ProjectId, rules: PullRules) -> ApiResult<()> {
     change(core, project, |all| all.rules = rules)
+}
+
+/// [`branches`], with those the agents made themselves in the worktrees of their task.
+async fn all_branches(core: &Arc<Core>, project: &ProjectId) -> ApiResult<Vec<Branch>> {
+    let (core, project) = (Arc::clone(core), project.clone());
+    let read = move || {
+        let mut all = branches(&core, &project);
+        let own: Vec<Branch> = (all.iter())
+            .filter(|b| b.workdir.exists())
+            .filter_map(|b| {
+                let name = Repo::open(&b.workdir).ok()?.current_branch().ok()??;
+                (name != b.name).then(|| Branch { name, ..b.clone() })
+            })
+            .collect();
+        all.extend(own);
+        all
+    };
+    tokio::task::spawn_blocking(read)
+        .await
+        .map_err(ApiError::internal)
 }
 
 /// The branches of the tasks of a project, the newest run first.
@@ -111,7 +133,11 @@ fn branches(core: &Core, project: &ProjectId) -> Vec<Branch> {
         for run in runs.filter(|run| run.project == *project) {
             let places = core.read_exec(&run.execution, |st| {
                 let own = st.workspace.iter().flat_map(|w| &w.repos);
-                own.filter_map(|r| Some((r.name.clone(), r.workdir.clone(), r.branch.clone()?)))
+                let own = own.filter_map(|r| Some((&r.name, &r.workdir, r.branch.as_ref()?)));
+                let named = st.worktrees.iter().flat_map(|w| &w.repos);
+                let named = named.map(|r| (&r.name, &r.workdir, &r.branch));
+                own.chain(named)
+                    .map(|(repo, dir, name)| (repo.clone(), dir.clone(), name.clone()))
                     .collect::<Vec<_>>()
             });
             for (repo, workdir, name) in places.unwrap_or_default() {
@@ -165,17 +191,30 @@ fn asked(all: Vec<Branch>, known: &ProjectPulls) -> BTreeMap<PathBuf, Vec<Branch
     by_repo
 }
 
+/// The branch of a task just left for its site: what the site says of it is read without waiting
+/// for the next turn.
+pub(crate) fn refresh_soon(core: &Arc<Core>, task: &TaskId) {
+    let projects = (core.board().tasks.get(task)).map(|record| record.projects.clone());
+    let core = Arc::clone(core);
+    tokio::spawn(async move {
+        for project in projects.into_iter().flatten() {
+            if let Err(e) = refresh(&core, &project).await {
+                tracing::debug!(%project, error = %e.message, "pull requests after a push");
+            }
+        }
+    });
+}
+
 /// Reads the site again, then gives out the repairs the user allows without a click.
 pub(crate) async fn refresh(core: &Arc<Core>, project: &ProjectId) -> ApiResult<()> {
     let _one = READING.lock().await;
+    let all = all_branches(core, project).await?;
+    let known = read(core, project)?;
     let groups = {
-        let (core, project) = (Arc::clone(core), project.clone());
-        tokio::task::spawn_blocking(move || {
-            let known = read(&core, &project)?;
-            Ok::<_, ApiError>(asked(branches(&core, &project), &known))
-        })
-        .await
-        .map_err(ApiError::internal)??
+        let (all, known) = (all.clone(), known.clone());
+        tokio::task::spawn_blocking(move || asked(all, &known))
+            .await
+            .map_err(ApiError::internal)?
     };
     let mut found = Vec::new();
     let mut error = None;
@@ -192,6 +231,14 @@ pub(crate) async fn refresh(core: &Arc<Core>, project: &ProjectId) -> ApiResult<
             }
         }
     }
+    let ends = match error {
+        Some(_) => BTreeMap::new(),
+        None => {
+            let open: Vec<&str> = found.iter().map(|(_, p)| p.url.as_str()).collect();
+            ends(core, &all, &known, &open).await
+        }
+    };
+    let tasks = core.board();
     let repairs = change(core, project, |all| {
         let mut before = std::mem::take(&mut all.pulls);
         for (branch, pull) in found {
@@ -206,12 +253,31 @@ pub(crate) async fn refresh(core: &Arc<Core>, project: &ProjectId) -> ApiResult<
                 None => FollowedPull::new(branch.task, branch.title, pull),
             });
         }
-        // Merged or closed: gone. When a site did not answer, nobody knows.
+        // When a site did not answer, nobody knows what became of the others.
         if error.is_some() {
             all.pulls.append(&mut before);
         } else {
-            all.read_at = Some(Timestamp::now());
+            let now = Timestamp::now();
+            all.read_at = Some(now);
+            for pull in before {
+                match ends.get(&pull.pull.url) {
+                    Some(Ending::Open) => all.pulls.push(pull),
+                    Some(Ending::Over(end)) => {
+                        all.past.insert(0, PastPull::new(&pull, Some(*end), now));
+                    }
+                    None => all.past.insert(0, PastPull::new(&pull, None, now)),
+                }
+            }
+            for past in all.past.iter_mut().filter(|p| p.end.is_none()) {
+                if let Some(Ending::Over(end)) = ends.get(&past.url) {
+                    past.end = Some(*end);
+                }
+            }
         }
+        let open: Vec<&str> = all.pulls.iter().map(|p| p.pull.url.as_str()).collect();
+        let kept =
+            |p: &PastPull| tasks.tasks.contains_key(&p.task) && !open.contains(&p.url.as_str());
+        all.past.retain(kept);
         all.error = error;
         let rules = all.rules;
         let repairs = all
@@ -229,6 +295,41 @@ pub(crate) async fn refresh(core: &Arc<Core>, project: &ProjectId) -> ApiResult<
         }
     }
     Ok(())
+}
+
+/// What the site says of a pull request that is not among the open ones of the branches.
+enum Ending {
+    /// Nobody asked about its branch: the copy of the remote one is gone from this computer.
+    Open,
+    Over(PullEnd),
+}
+
+/// What became of the pull requests that are no longer listed, and of those whose end is not
+/// known yet. Those the site says nothing of are left out.
+async fn ends(
+    core: &Core,
+    branches: &[Branch],
+    known: &ProjectPulls,
+    open: &[&str],
+) -> BTreeMap<String, Ending> {
+    let left = known.pulls.iter();
+    let left = left.map(|p| (&p.task, &p.pull.branch, p.pull.number, &p.pull.url));
+    let unknown = known.past.iter().filter(|p| p.end.is_none());
+    let unknown = unknown.map(|p| (&p.task, &p.branch, p.number, &p.url));
+    let mut said = BTreeMap::new();
+    for (task, name, number, url) in left.chain(unknown) {
+        let branch = branches.iter().find(|b| b.task == *task && b.name == *name);
+        let Some(branch) = branch.filter(|_| !open.contains(&url.as_str())) else {
+            continue;
+        };
+        match core.git_host.pull_end(&branch.dir, number).await {
+            Ok(end) => {
+                said.insert(url.clone(), end.map_or(Ending::Open, Ending::Over));
+            }
+            Err(why) => tracing::debug!(url, error = %why, "how a pull request ended"),
+        }
+    }
+    said
 }
 
 /// The user asks for the repair of all that is wrong.
@@ -261,7 +362,8 @@ async fn give(core: &Arc<Core>, project: &ProjectId, url: &str, repair: Repair) 
     let Some(pull) = all.pulls.iter().find(|p| p.pull.url == url) else {
         return Ok(());
     };
-    let branch = branches(core, project)
+    let branch = all_branches(core, project)
+        .await?
         .into_iter()
         .find(|b| b.task == pull.task && b.name == pull.pull.branch)
         .ok_or_else(|| ApiError::conflict("code_lost", "the run of this branch is gone"))?;
@@ -357,7 +459,7 @@ async fn send_repairs(
     if pulls.is_empty() {
         return Ok(());
     }
-    let branches = branches(core, project);
+    let branches = all_branches(core, project).await?;
     for pull in pulls {
         let branch = branches
             .iter()

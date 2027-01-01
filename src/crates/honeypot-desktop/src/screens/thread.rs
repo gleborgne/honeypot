@@ -62,6 +62,7 @@ mod file_page;
 mod files_drawer;
 mod git_actions;
 mod git_drawer;
+mod git_pulls;
 mod head_bar;
 mod home;
 mod home_demo;
@@ -205,6 +206,7 @@ pub fn reload(shell: &mut Shell) {
         shell.thread.places = places;
         shell.thread.places_read = true;
     }
+    git_pulls::read(shell, client.as_ref(), &task);
     if Drawer::Files.is_open() {
         files_drawer::read(shell, &task);
     }

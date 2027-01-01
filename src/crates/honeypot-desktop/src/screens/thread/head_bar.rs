@@ -24,7 +24,6 @@ use honeypot_view::board::{
 };
 use honeypot_view::tabs::Tab;
 use honeypot_view::team;
-use honeypot_view::viewmodel;
 
 const HEIGHT: f32 = 60.;
 /// The least the name of the task keeps.
@@ -47,11 +46,8 @@ const WITH_WORDS: f32 = 800.;
 const WITH_SQUARES: f32 = 720.;
 /// Under this width, the icon of the project leaves its room to the name.
 const WITH_SIGN: f32 = 900.;
-/// What the buttons of a finished task take more than those of a run: start again, close, delete.
-const OVER_MORE: f32 = 180.;
-/// The same for a task that only waits for the human: delete, beside the button with words that
-/// opens the review.
-const DELETE: f32 = 92.;
+/// What the buttons that end the task take: close, delete, and the one that starts it again.
+const ENDS: f32 = 180.;
 /// The button of the own window, with the gap before it.
 const OWN_WINDOW: f32 = 44.;
 /// The spinner that says that some buttons are still to come: as wide as one of them.
@@ -64,16 +60,8 @@ pub(super) fn head_bar(shell: &Shell, row: &Row, room: f32, cx: &mut Context<She
     // The rest of the head shares what this button leaves.
     let own_window = own_window(shell, row, cx);
     let room = room - own_window.as_ref().map_or(0., |_| OWN_WINDOW);
-    let over = close_task::can_close(row.task.status);
-    let waits = row.task.status.is_some_and(viewmodel::waits_for_human);
-    let room = room
-        - match (over, waits) {
-            (true, _) => OVER_MORE,
-            // It can be deleted from here too.
-            (_, true) => DELETE,
-            _ => 0.,
-        };
     let started = row.task.latest_execution.is_some();
+    let room = room - if started { ENDS } else { 0. };
     let closed = row.task.closed_at.is_some();
     let fills = team_page::fills(shell, row);
     let cut = shell.store.cut_for(&row.task.id).is_some();

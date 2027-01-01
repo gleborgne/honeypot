@@ -126,8 +126,8 @@ pub(super) fn previous_list(
                 .cursor_pointer()
                 .role(Role::Button)
                 .aria_label(place_text(&comment.anchor))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let split = guided::whole(this, split, window);
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let split = guided::whole(this, split);
                     this.review.go_to_previous(ix, split, cx);
                     cx.notify();
                 }));

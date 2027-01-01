@@ -3,12 +3,14 @@
 //! A run of removed lines followed by a run of added lines is one change: its lines face each
 //! other row by row, and the shorter side leaves blank cells. Context lines sit on both sides.
 
+use std::collections::HashMap;
+use std::ops::Range;
+
 use gpui_kit::*;
 
-use crate::code_colors::CodeColors;
 use honeypot_client::{DiffData, DiffKind, DiffLine};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::review_places::file_path;
+use honeypot_view::review_files;
 use honeypot_view::viewmodel;
 
 /// One cell of a side: its line number, kind (context, removed or added) and text.
@@ -24,8 +26,9 @@ pub struct SplitCell {
 /// One row of the side-by-side diff.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SplitRow {
-    /// The path of a file, or a `@@` hunk header: one band across both sides.
-    Header(String),
+    /// The path of a file, or a `@@` hunk header, by its place in the flat diff: one band across
+    /// both sides.
+    Header(usize),
     /// The old line on the left, the new one on the right; `None` leaves the cell blank.
     Pair {
         old: Option<SplitCell>,
@@ -40,7 +43,7 @@ pub fn split_rows(diff: &DiffData) -> (Vec<SplitRow>, Vec<usize>) {
     let mut flat = 0;
     for file in &diff.files {
         starts.push(rows.len());
-        rows.push(SplitRow::Header(file_path(file)));
+        rows.push(SplitRow::Header(flat));
         // The path has its own line in the flat diff.
         pair_lines(&file.lines, flat + 1, &mut rows);
         flat += 1 + file.lines.len();
@@ -110,59 +113,47 @@ fn pair_lines(lines: &[DiffLine], first: usize, rows: &mut Vec<SplitRow>) {
             }
             DiffKind::Hunk => {
                 flush(&mut removed, &mut added, rows);
-                rows.push(SplitRow::Header(line.text.clone()));
+                rows.push(SplitRow::Header(flat));
             }
         }
     }
     flush(&mut removed, &mut added, rows);
 }
 
-/// One row of the side-by-side diff, as tall as a unified diff row. `place` finishes each cell, from
-/// its line in the flat diff and `true` on the side of the new file.
-pub fn split_row_element(
-    row: &SplitRow,
-    colors: &CodeColors,
+/// The lines that face each other: a long one goes on under itself, and the other side is as tall.
+/// `text` gives the code of a cell. `place` finishes each cell, from its line in the flat diff and
+/// `true` on the side of the new file.
+pub fn pair_element(
+    old: Option<&SplitCell>,
+    new: Option<&SplitCell>,
+    text: &dyn Fn(&SplitCell) -> StyledText,
     place: &dyn Fn(usize, bool, Div) -> AnyElement,
 ) -> Div {
-    let half = |cell: &Option<SplitCell>, newer| {
-        let half = side(cell.as_ref(), colors);
+    let half = |cell: Option<&SplitCell>, newer| {
+        let half = side(cell, text);
         match cell {
             Some(cell) => place(cell.flat, newer, half),
             None => half.into_any_element(),
         }
     };
-    let base = div()
-        .h(px(theme::ROW_HEIGHT))
+    div()
+        .min_h(px(theme::ROW_HEIGHT))
+        .line_height(px(theme::ROW_HEIGHT))
         .w_full()
         .flex()
-        .items_center()
-        .whitespace_nowrap()
-        .overflow_hidden();
-    match row {
-        SplitRow::Header(text) => {
-            let (bg, fg) = viewmodel::diff_colors(DiffKind::Hunk);
-            base.px_4()
-                .bg(c(bg))
-                .text_color(c(fg))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(text.clone())
-        }
-        SplitRow::Pair { old, new } => base
-            .child(half(old, false))
-            .child(div().w(px(1.)).h_full().flex_none().bg(c(theme::BORDER)))
-            .child(half(new, true)),
-    }
+        .child(half(old, false))
+        .child(div().w(px(1.)).flex_none().bg(c(theme::BORDER)))
+        .child(half(new, true))
 }
 
 /// Half a row: line number, sign and text; a missing line is a quiet blank cell.
-fn side(cell: Option<&SplitCell>, colors: &CodeColors) -> Div {
+fn side(cell: Option<&SplitCell>, text: &dyn Fn(&SplitCell) -> StyledText) -> Div {
     let half = div()
         .flex_1()
         .min_w_0()
-        .h_full()
         .px_3()
         .flex()
-        .items_center()
+        .items_start()
         .gap_2()
         .overflow_hidden();
     let Some(cell) = cell else {
@@ -188,10 +179,28 @@ fn side(cell: Option<&SplitCell>, colors: &CodeColors) -> Div {
             div()
                 .flex_1()
                 .min_w_0()
-                .overflow_hidden()
                 .text_color(c(theme::TEXT))
-                .child(colors.text(cell.flat, &cell.text)),
+                .child(text(cell)),
         )
+}
+
+/// The words that changed, by flat line: only between lines that face each other.
+pub fn changed_words(rows: &[SplitRow]) -> HashMap<usize, Range<usize>> {
+    let mut words = HashMap::new();
+    for row in rows {
+        let SplitRow::Pair {
+            old: Some(old),
+            new: Some(new),
+        } = row
+        else {
+            continue;
+        };
+        if let Some((before, after)) = review_files::changed_words(&old.text, &new.text) {
+            words.insert(old.flat, before);
+            words.insert(new.flat, after);
+        }
+    }
+    words
 }
 
 #[cfg(test)]
@@ -252,15 +261,15 @@ mod tests {
     fn removed_and_added_lines_face_each_other() {
         let (rows, starts) = split_rows(&diff());
         assert_eq!(starts, vec![0, 7]);
-        assert_eq!(rows[0], SplitRow::Header("a.rs".into()));
-        assert_eq!(rows[1], SplitRow::Header("@@ -1,4 +1,5 @@".into()));
+        assert_eq!(rows[0], SplitRow::Header(0));
+        assert_eq!(rows[1], SplitRow::Header(1));
         assert_eq!(numbers(&rows[2]), (Some(1), Some(1)));
         assert_eq!(numbers(&rows[3]), (Some(2), Some(2)));
         assert_eq!(numbers(&rows[4]), (Some(3), Some(3)));
         // The third addition has no removed line in front of it.
         assert_eq!(numbers(&rows[5]), (None, Some(4)));
         assert_eq!(numbers(&rows[6]), (Some(4), Some(5)));
-        assert_eq!(rows[7], SplitRow::Header("b.rs".into()));
+        assert_eq!(rows[7], SplitRow::Header(9));
         assert_eq!(numbers(&rows[8]), (None, Some(1)));
         assert_eq!(rows.len(), 9);
     }

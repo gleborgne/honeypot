@@ -4,10 +4,10 @@
 use honeypot_client::api;
 use honeypot_client::board::{BoardTask, DeletionPreview};
 use honeypot_client::{ReleaseOutcome, ReleasedLine};
-use honeypot_core::{ProjectId, TaskId};
+use honeypot_core::{ExecutionStatus, ProjectId, TaskId};
 
-use crate::board::{Group, Row};
-use crate::row_actions::{RowAction, row_actions};
+use crate::board::{Group, Row, at_work};
+use crate::row_actions::{RowAction, ends_work, row_actions};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GroupAction {
@@ -100,8 +100,17 @@ pub struct Batch {
     pub minimized: bool,
 }
 
+/// It waits for the human and nobody works in it: deleting it stops no one.
+fn rests(row: &Row) -> bool {
+    let waits = matches!(
+        row.task.status,
+        Some(ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview)
+    );
+    waits && at_work(&row.task) == 0
+}
+
 impl Batch {
-    /// `None` when the action fits no task of `rows`.
+    /// What works or waits is left alone: several at once are not stopped in one click. `None` when the action fits no task of `rows`.
     pub fn new(action: GroupAction, rows: &[Row]) -> Option<Self> {
         let wanted = match action {
             GroupAction::Close => RowAction::Close,
@@ -110,6 +119,7 @@ impl Batch {
         let tasks: Vec<_> = rows
             .iter()
             .filter(|row| row_actions(&row.task).contains(&wanted))
+            .filter(|row| !ends_work(&row.task) || (action == GroupAction::Delete && rests(row)))
             .map(|row| BatchTask::new(&row.task))
             .collect();
         (!tasks.is_empty()).then_some(Self {

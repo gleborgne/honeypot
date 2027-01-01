@@ -117,6 +117,19 @@ pub(super) fn conflict_count(shell: &Shell) -> usize {
         .count()
 }
 
+/// The button of the section: it asks, and never takes the question back.
+pub(super) fn ask_push(
+    shell: &mut Shell,
+    place: &str,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let form = shell.thread.git().form.as_ref();
+    if form.is_none_or(|form| !form.is(place, Step::Push)) {
+        ask(shell, place, Step::Push, window, cx);
+    }
+}
+
 /// A click on a step: asks, or takes the question back.
 pub(super) fn ask(
     shell: &mut Shell,

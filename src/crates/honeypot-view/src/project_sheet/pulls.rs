@@ -134,7 +134,11 @@ pub fn can_repair(pull: &FollowedPull) -> bool {
 
 /// "Open on GitHub".
 pub fn open_words(pull: &FollowedPull) -> String {
-    let site = pull.pull.url.split("//").nth(1).unwrap_or_default();
+    open_words_of(&pull.pull.url)
+}
+
+pub fn open_words_of(url: &str) -> String {
+    let site = url.split("//").nth(1).unwrap_or_default();
     let site = site.split('/').next().unwrap_or_default();
     trf("ui.sheet.pull.open", &[("site", host_name(site))])
 }

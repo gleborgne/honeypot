@@ -14,6 +14,7 @@ use jiff::Timestamp;
 
 use super::ReviewState;
 use super::answers::pending_request;
+use super::diff_view::ReadPlace;
 use crate::app::Shell;
 use crate::screens::points::field::Field;
 use honeypot_client::board::BoardTask;
@@ -39,7 +40,7 @@ use decide::Asked;
 pub use decide::choose;
 pub(super) use decide::{key_approve, press_corrections};
 pub(super) use judge::{key_bindings, on_keys};
-pub(super) use line::slim_line;
+pub(super) use line::{FILE_HEAD, slim_line};
 pub use panels::open_line;
 pub use reads::follow;
 pub(super) use screen::{render, waiting};
@@ -59,6 +60,8 @@ pub(super) struct Guided {
     diffs: Vec<RequestDiff>,
     /// What the changes on screen are of.
     shown: Option<Reads>,
+    /// Where the human was in the code read before.
+    places: Vec<(Reads, ReadPlace)>,
     /// The notes being written, one per request.
     notes: HashMap<u64, Field>,
     /// The draft is on its way to the service.

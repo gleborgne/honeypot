@@ -62,6 +62,29 @@ async fn run_to_gate(service: &Running, task: &str) -> (String, String) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_task_closes_in_any_state_when_the_human_says_so() {
+    let env = Env::new();
+    let service = env.start();
+    // Never started: nothing to stop.
+    let idle = service.new_task("Never started").await;
+    let closed = service
+        .post(&format!("/tasks/{idle}/close"), json!({}))
+        .await;
+    assert!(closed["task"]["closed_at"].is_string(), "{closed}");
+
+    // It waits for a review: the run ends, and nothing asks any more.
+    let task = service.new_task("Waits").await;
+    let (execution, _) = run_to_gate(&service, &task).await;
+    let closed = service
+        .post(&format!("/tasks/{task}/close?stop=true"), json!({}))
+        .await;
+    assert!(closed["task"]["closed_at"].is_string(), "{closed}");
+    service.wait_for_status(&execution, "cancelled").await;
+    let inbox = service.get("/inbox").await;
+    assert!(!inbox.to_string().contains(&task), "{inbox}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn closing_frees_the_resources_of_merged_work() {
     let env = Env::new();
     let service = env.start();
