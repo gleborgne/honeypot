@@ -2,12 +2,15 @@
 
 :root {
   --motion-press: 100ms;
+  /* What appears inside a screen. */
   --motion-tab: 120ms;
   --motion-sheet: 200ms;
   --motion-page: 220ms;
   /* Before this, a loading icon would only flash. */
   --motion-wait: 150ms;
   --motion-shift: 1.5rem;
+  /* A tab moves its content alone: it needs more to be seen. */
+  --motion-tab-shift: 3rem;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
 }
 
@@ -70,6 +73,17 @@
   }
 }
 
+@keyframes from-right-tab {
+  from {
+    transform: translateX(var(--motion-tab-shift));
+  }
+}
+@keyframes from-left-tab {
+  from {
+    transform: translateX(calc(-1 * var(--motion-tab-shift)));
+  }
+}
+
 /* The page under a transition still takes taps. */
 ::view-transition {
   pointer-events: none;
@@ -115,10 +129,34 @@
   :root[data-motion='back']::view-transition-new(root) {
     animation-name: fade-in, from-left;
   }
-  :root[data-motion='tab']::view-transition-group(root),
-  :root[data-motion='tab']::view-transition-old(root),
-  :root[data-motion='tab']::view-transition-new(root) {
-    animation-duration: var(--motion-tab);
+
+  /* Tabs: the content slides towards the tab pressed. The header, the tabs and the foot stay still, and change at once. */
+  :root:is([data-motion='next'], [data-motion='previous']) {
+    .screen > .body {
+      view-transition-name: body;
+    }
+    &::view-transition-old(root) {
+      display: none;
+    }
+    &::view-transition-new(root) {
+      animation: none;
+    }
+    &::view-transition-group(body) {
+      animation: none;
+      overflow: clip;
+    }
+    &::view-transition-old(body) {
+      animation: fade-out calc(var(--motion-page) / 2) linear both;
+    }
+    &::view-transition-new(body) {
+      animation: fade-in var(--motion-page) ease-out both;
+    }
+  }
+  :root[data-motion='next']::view-transition-new(body) {
+    animation-name: fade-in, from-right-tab;
+  }
+  :root[data-motion='previous']::view-transition-new(body) {
+    animation-name: fade-in, from-left-tab;
   }
 }
 

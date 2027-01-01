@@ -113,8 +113,20 @@ describe('page transitions', () => {
     await to(() => history.back(), 'task/t1/summary');
     await to(() => history.forward(), 'task/t1/thread');
     await to(() => screen.getByRole('link', { name: 'back' }).click(), 'board');
-    expect(motions).toEqual(['forward', 'tab', 'tab', 'tab', 'back']);
+    expect(motions).toEqual(['forward', 'next', 'previous', 'next', 'back']);
     await waitFor(() => expect(document.documentElement.dataset['motion']).toBeUndefined());
+  });
+
+  it('slides the tabs of a project and of the bar towards the one pressed', async () => {
+    withTransitions();
+    render(<Pages />);
+    await to(() => go(href('projects')), 'projects');
+    await to(() => go('#/'), 'board');
+    await to(() => go(href('projects', 'p1')), 'project');
+    await act(async () => go(href('projects', 'p1', 'planned')));
+    await act(async () => go(href('projects', 'p1', 'chats')));
+    await act(async () => go(href('projects', 'p1', 'planned', 'new')));
+    expect(motions).toEqual(['next', 'previous', 'forward', 'next', 'previous', 'forward']);
   });
 
   it('fades a screen that takes the place of another, and goes on in the pass', async () => {
@@ -125,7 +137,7 @@ describe('page transitions', () => {
     await to(() => go(href('requests', 'r2'), true), 'request');
     await to(() => go(href('requests', 'r2', 'review', '1'), true), 'review-point');
     await to(() => go(href('requests', 'r2'), true), 'request');
-    expect(motions).toEqual(['tab', 'tab', 'forward', 'forward', 'back']);
+    expect(motions).toEqual(['swap', 'swap', 'forward', 'forward', 'back']);
   });
 
   it('never hands a tap made during a transition to a button', async () => {

@@ -11,9 +11,6 @@ import { Button, Empty } from './controls';
 import { Icon } from './icons';
 import { fadeIn } from '../state/appear';
 
-/** `--motion-wait` of styles/motion.css: before it, the loading icon is not seen. */
-const ICON_AFTER_MS = 150;
-
 export function useOnline(): boolean {
   return useStore(connection).online;
 }
@@ -109,20 +106,19 @@ export function Foot({ children }: { children: ReactNode }) {
 }
 
 /**
- * Where the loading icon was seen, what takes its place fades in. An answer that came before the
- * icon did is drawn at once, and so is what was already read.
+ * What arrives on a screen that waited for it fades in, even soon: a tab would else slide empty, and
+ * its content come all at once after. What was already read is there from the start.
  */
 function useWaited(there: boolean) {
   const ref = useRef<HTMLDivElement>(null);
-  const waited = useRef<{ box: Element; kept: Set<Element>; since: number } | null>(null);
+  const waited = useRef<{ box: Element; kept: Set<Element> } | null>(null);
   useLayoutEffect(() => {
     const box = ref.current?.parentElement;
     if (box && !waited.current) {
-      waited.current = { box, kept: new Set(box.children), since: performance.now() };
+      waited.current = { box, kept: new Set(box.children) };
     } else if (there && waited.current) {
-      const { box: at, kept, since } = waited.current;
+      const { box: at, kept } = waited.current;
       waited.current = null;
-      if (performance.now() - since < ICON_AFTER_MS) return;
       for (const child of Array.from(at.children)) if (!kept.has(child)) fadeIn(child);
     }
   });

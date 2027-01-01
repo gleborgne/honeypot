@@ -1053,7 +1053,8 @@ A motion answers "where does this come from?" or "was my press heard?". Otherwis
 | Menu | 110 ms, 4px away from its button | as a sheet |
 | Message | 110 ms, 4px | 200 ms, 12px up |
 | Page | 120 ms, a veil that goes | 220 ms, 24px from the right, from the left on the way back |
-| Tab, view, unfolded section | 120 ms, a veil that goes | 120 ms fade |
+| Tab | 120 ms, a veil that goes | 220 ms, the content alone, 48px from the side of the tab pressed |
+| View, unfolded section | 120 ms, a veil that goes | 120 ms fade |
 | Next request, next step of a review | as a tab | as a page |
 
 A loading icon of the phone waits 150 ms: before that, it would only flash.

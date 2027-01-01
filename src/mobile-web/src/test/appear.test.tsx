@@ -88,8 +88,7 @@ describe('what appears in a screen', () => {
     expect(faded).toContain('inside');
   });
 
-  it('fades the content that takes the place of a loading icon that was seen', () => {
-    vi.useFakeTimers({ toFake: ['performance'] });
+  it('fades the content that a screen waited for, and not what it already had', () => {
     const resource = (data?: string) => ({ data, error: null, reload: () => {} }) as unknown as Resource<string>;
     const said = words('en', strings.en);
     const page = (data?: string) => (
@@ -99,12 +98,10 @@ describe('what appears in a screen', () => {
         </main>
       </WordsProvider>
     );
-    const quick = render(page());
-    quick.rerender(page('at once'));
+    const known = render(page('at once'));
     expect(faded).toEqual([]);
-    quick.unmount();
+    known.unmount();
     const slow = render(page());
-    vi.advanceTimersByTime(400);
     slow.rerender(page('late'));
     expect(faded).toEqual(['late']);
     slow.rerender(page('refreshed'));

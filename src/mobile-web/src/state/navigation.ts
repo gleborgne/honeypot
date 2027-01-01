@@ -5,7 +5,8 @@ import { flushSync } from 'react-dom';
 import { newScreen, reducedMotion } from './appear';
 import { forgetScrollFrom, restoreScroll, saveScroll, stopRestoring, topScroll } from './scroll';
 
-export type Motion = 'forward' | 'back' | 'tab';
+/** `next` and `previous`: a tab at the right or at the left. `swap`: one screen in place of another. */
+export type Motion = 'forward' | 'back' | 'next' | 'previous' | 'swap';
 
 /** The entry of the history the browser is on, and the one whose screen is drawn. */
 let entry = 0;
@@ -35,18 +36,27 @@ function tagged(): number | null {
   return typeof state?.hp === 'number' ? state.hp : null;
 }
 
-/** The screens of one task, of one project, or of the bar at the bottom are side by side. */
-function beside(from: string, to: string): boolean {
-  const place = (hash: string) => {
-    const parts = same(hash).split('/');
-    const [head, id, sub] = parts;
-    if (!head || head === 'projects' && !id || head === 'accounts') return 'bar';
-    if (head === 'projects' && sub !== 'planned') return `project/${id}`;
-    const tab = !sub || ((sub === 'thread' || sub === 'agents' || sub === 'file' || sub === 'points') && parts.length === 3);
-    return head === 'tasks' && tab ? `task/${id}` : null;
-  };
-  const a = place(from);
-  return a !== null && a === place(to);
+/** The tabs as they are drawn, from left to right. */
+const BAR = ['', 'projects', 'accounts'];
+const TABS: Record<string, string[]> = {
+  tasks: ['', 'thread', 'agents', 'points', 'file'],
+  projects: ['', 'chats', 'memory', 'pulls', 'planned'],
+};
+
+/** The row of tabs an address belongs to (of one task, of one project, or the bar at the bottom), and its place in it. */
+function tabOf(hash: string): { row: string; at: number } | null {
+  const parts = same(hash).split('/').filter(Boolean);
+  const [head = '', id, sub = ''] = parts;
+  if (parts.length < 2) return BAR.includes(head) ? { row: 'bar', at: BAR.indexOf(head) } : null;
+  const at = parts.length < 4 ? (TABS[head]?.indexOf(sub) ?? -1) : -1;
+  return at < 0 ? null : { row: `${head}/${id}`, at };
+}
+
+/** Which way the tabs go, when both addresses are in the same row. */
+function beside(from: string, to: string): Motion | null {
+  const [a, b] = [tabOf(from), tabOf(to)];
+  if (!a || !b || a.row !== b.row) return null;
+  return b.at > a.at ? 'next' : 'previous';
 }
 
 function mayAnimate(event: Event | null): boolean {
@@ -64,7 +74,7 @@ function instead(from: string, to: string): Motion {
   const [a, b] = [same(from), same(to)];
   if (a.startsWith(`${b}/`)) return 'back';
   const pass = /^(requests|turns)(\/|$)/;
-  return pass.test(a) && pass.test(b) ? 'forward' : 'tab';
+  return pass.test(a) && pass.test(b) ? 'forward' : 'swap';
 }
 
 /**
@@ -138,7 +148,7 @@ function moved(event: Event): void {
   } else {
     motion = instead(before, hash);
   }
-  if (motion && beside(before, hash)) motion = 'tab';
+  if (motion) motion = beside(before, hash) ?? motion;
   replacing = null;
   returning = null;
   tag();
