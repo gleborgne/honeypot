@@ -1,6 +1,6 @@
 //! Documents of a task, their items, and notes.
 
-use honeypot_core::{DocumentKind, ItemStatus};
+use honeypot_core::{DocumentKind, ItemStatus, TryPlace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -35,6 +35,21 @@ pub struct PublishDocumentRequest {
     /// empty list takes them back.
     #[serde(default)]
     pub questions: Option<Vec<AskedQuestion>>,
+    /// What only the user can try, 6 at most: a real phone, real agents, their own screen. They
+    /// tick each one in a list common to all their tasks. Omit it to keep those still open; an
+    /// empty list takes them back.
+    #[serde(default)]
+    pub tries: Option<Vec<AskedTry>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AskedTry {
+    /// Short id, unique in the document (e.g. `t1`). Something else to try takes a new id.
+    pub id: String,
+    /// Where the user has to be: on their `phone`, at their `computer`, or `other`.
+    pub place: TryPlace,
+    /// The gesture, and what must be seen. One short sentence, in the language of the task.
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

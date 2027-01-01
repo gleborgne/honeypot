@@ -58,6 +58,8 @@ export type Route =
   | { name: 'new-chat'; project: string | null }
   /** What is left of the subscriptions. */
   | { name: 'accounts' }
+  /** What only the human can try, over all the tasks. */
+  | { name: 'to-try' }
   | { name: 'new-task' }
   | { name: 'settings' };
 
@@ -128,6 +130,7 @@ export function parseRoute(hash: string): Route {
     return { name: 'project', id, tab };
   }
   if (head === 'accounts') return { name: 'accounts' };
+  if (head === 'to-try') return { name: 'to-try' };
   if (head === 'new') return { name: 'new-task' };
   if (head === 'settings') return { name: 'settings' };
   return { name: 'board' };

@@ -39,6 +39,7 @@ pub(crate) mod task;
 pub(crate) mod team;
 pub(crate) mod thread;
 pub(crate) mod tickets;
+pub(crate) mod tries;
 mod turns;
 pub(crate) mod visit;
 mod waiting_code;

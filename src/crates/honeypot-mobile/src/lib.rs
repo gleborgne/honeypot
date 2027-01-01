@@ -31,6 +31,7 @@ mod routes;
 mod team_routes;
 mod theme_css;
 mod ticket_routes;
+mod try_routes;
 mod views;
 mod visible;
 

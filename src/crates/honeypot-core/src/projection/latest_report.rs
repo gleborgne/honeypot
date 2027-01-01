@@ -103,6 +103,7 @@ mod tests {
             step: None,
             code: None,
             questions: vec![],
+            tries: vec![],
         }
     }
 

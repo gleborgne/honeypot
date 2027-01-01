@@ -69,8 +69,8 @@ pub use concierge::{
 };
 pub use document::{
     Actor, AgentRef, AnswerRecord, DocumentKind, DocumentRecord, ItemCounts, ItemEntry, ItemRecord,
-    ItemSpec, ItemStatus, Progress, QuestionRecord, SentAnswer, VersionRecord, asks_question,
-    is_summary, same_question,
+    ItemSpec, ItemStatus, Progress, QuestionRecord, SentAnswer, TryAnswer, TryRecord,
+    VersionRecord, asks_question, is_summary, same_question,
 };
 pub use event::team::{
     FileVersion, HandBack, SameFile, TeamChoice, TeamEvent, VersionChoice, Versions,
@@ -79,14 +79,15 @@ pub use event::{
     AccountSwitched, AgentMailSent, AgentOutOfCredit, AgentReviewChange, AgentReviewEvent,
     AnswerDelivery, AnswerSource, Attachment, BackgroundCommand, BackgroundCommandChanged,
     BackgroundKind, BackgroundStatus, BatchClosed, BatchNoted, DocumentAnswerDelivery,
-    DocumentDiscussed, DocumentQuestion, DocumentQuestionAnswered, EditedFile, EventEnvelope,
-    EventPayload, ExecutionEvent, FileChange, GateAnswered, GateOpened, GlobalEvent, HandCommit,
-    HandEdits, HumanAnswer, HumanRequestKind, LearnScope, MailOutcome, MessageDelivery, NoteLines,
-    NoteSide, OpenChoice, OpenPoints, PermissionDecision, PlaceLines, PointChange, PointChanged,
-    PointEdge, PointMark, PointPlace, PointPromise, PointsOrdered, PointsPromised, PointsReceived,
-    PointsSending, PointsTo, ProjectEvent, QuestionOption, ReplySuggested, RepoEdits, RepoMark,
-    ReviewNote, ReviewSeen, RunOrigin, SourceKind, SwitchCause, TaskEvent, TaskFollows, TaskUpdate,
-    TaskUpdateKind, WorkMode, WorkspaceRepo, WorktreeRepo,
+    DocumentDiscussed, DocumentQuestion, DocumentQuestionAnswered, DocumentTry,
+    DocumentTryAnswered, EditedFile, EventEnvelope, EventPayload, ExecutionEvent, FileChange,
+    GateAnswered, GateOpened, GlobalEvent, HandCommit, HandEdits, HumanAnswer, HumanRequestKind,
+    LearnScope, MailOutcome, MessageDelivery, NoteLines, NoteSide, OpenChoice, OpenPoints,
+    PermissionDecision, PlaceLines, PointChange, PointChanged, PointEdge, PointMark, PointPlace,
+    PointPromise, PointsOrdered, PointsPromised, PointsReceived, PointsSending, PointsTo,
+    ProjectEvent, QuestionOption, ReplySuggested, RepoEdits, RepoMark, ReviewNote, ReviewSeen,
+    RunOrigin, SourceKind, SwitchCause, TaskEvent, TaskFollows, TaskUpdate, TaskUpdateKind,
+    TryPlace, TryVerdict, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
 pub use family::StateFamily;
 pub use file_class::{FileClass, file_class};

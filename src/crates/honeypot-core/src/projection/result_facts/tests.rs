@@ -106,6 +106,7 @@ impl Task {
             execution: None,
             step: None,
             code: None,
+            tries: vec![],
             questions: questions
                 .iter()
                 .map(|id| DocumentQuestion {

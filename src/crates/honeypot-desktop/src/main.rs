@@ -98,6 +98,7 @@
 //!   `keys-recording`, `keys-on`, `keys-refused`, `keys-taken`, `keys-inactive`,
 //!   `keys-unavailable`.
 //! - `banner`: the error banner with its detail; `board-closed`, `thread-closed`: a closed task.
+//! - What only the human can try: `to-try`, `to-try-wrong` (answered lines, and the open field).
 //! - Command palette: `palette`, `palette-search`, `palette-long`, `palette-none`,
 //!   `palette-actions` (after a `>`), `palette-review` (the actions of a review). Filter of the
 //!   tasks: `board-filter`, `board-filter-none`, `thread-filter`, `thread-filter-none`.

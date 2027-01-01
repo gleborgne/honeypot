@@ -188,6 +188,7 @@ export const board: BoardView = {
     },
   ],
   chats_waiting: 0,
+  to_try: null,
 };
 
 export const permission: RequestView = {

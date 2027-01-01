@@ -257,6 +257,7 @@ fn a_document_shows_once_and_a_proposal_with_its_outcome() {
         step: None,
         code: None,
         questions: Vec::new(),
+        tries: Vec::new(),
     };
     let thread = task_thread(&envelopes(vec![
         published(1),

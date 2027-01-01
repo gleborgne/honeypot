@@ -236,6 +236,9 @@ app_icons! {
     Compare => GitCompare,
     KeepNote => BookmarkPlus,
     Unfold => UnfoldVertical,
+    // What only the person can try.
+    ToTry => Pointer,
+    Wrong => ThumbsDown,
 }
 
 /// The app's asset source: the logos of the harnesses and of the

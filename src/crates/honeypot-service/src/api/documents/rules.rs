@@ -8,7 +8,7 @@ use honeypot_engine::documents::{MAX_DOCUMENT_BYTES, document_name};
 use honeypot_engine::{DocumentCaller, ItemKey, NewDocument};
 use std::collections::BTreeSet;
 
-use super::{same_text, still_open};
+use super::{same_text, same_tries, still_open};
 
 /// Most files, and most other items, one item of a plan names.
 const MAX_PLANNED: usize = 200;
@@ -212,6 +212,7 @@ pub(super) fn is_same(record: &DocumentRecord, new: &NewDocument, text: &str) ->
             })
         })
         && (new.questions.as_ref()).is_none_or(|asked| *asked == still_open(record))
+        && (new.tries.as_ref()).is_none_or(|asked| same_tries(record, asked))
         && same_text(text, &new.text)
 }
 

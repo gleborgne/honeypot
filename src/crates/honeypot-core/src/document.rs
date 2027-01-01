@@ -12,9 +12,11 @@ use crate::{ExecutionId, PlanStep};
 mod questions;
 #[cfg(test)]
 mod tests;
+mod tries;
 mod versions;
 
 pub use questions::{AnswerRecord, QuestionRecord, SentAnswer, asks_question, same_question};
+pub use tries::{TryAnswer, TryRecord};
 pub(crate) use versions::Publication;
 pub use versions::VersionRecord;
 
@@ -275,6 +277,9 @@ pub struct DocumentRecord {
     /// What it asks the human, and what they answered.
     #[serde(default)]
     pub questions: Vec<QuestionRecord>,
+    /// What it asks the human to try, and what they saw.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tries: Vec<TryRecord>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -421,6 +426,7 @@ impl DocumentRecord {
             added: 0,
             versions: Vec::new(),
             questions: Vec::new(),
+            tries: Vec::new(),
         }
     }
 

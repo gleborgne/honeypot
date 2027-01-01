@@ -78,6 +78,7 @@ pub mod thread;
 pub mod ticket_accounts;
 pub mod tickets;
 pub mod tip_summary;
+pub mod tries;
 pub mod undo;
 pub mod viewmodel;
 pub mod window_fit;
