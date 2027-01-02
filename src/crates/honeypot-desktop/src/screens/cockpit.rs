@@ -7,7 +7,7 @@ use honeypot_core::{AgentRef, ExecutionId, ExecutionStatus, RequestId, TaskId};
 
 use crate::app::{Route, Shell};
 use crate::code_colors::CodeColors;
-use crate::screens::conversation::{Composer, WriteTo, deliver};
+use crate::screens::conversation::{Composer, WriteTo, post};
 use crate::screens::decisions;
 use crate::screens::lifecycle::LifecycleState;
 use crate::store::Store;
@@ -347,6 +347,14 @@ pub fn composer(shell: &mut Shell) -> &mut Composer {
 }
 
 /// The agent that reads what the message box sends.
+/// The conversation shown, when it is that of this agent.
+pub(super) fn transcript<'a>(shell: &'a Shell, agent: &AgentRef) -> Option<&'a AgentTranscript> {
+    let state = &shell.cockpit;
+    let run = state.exec.as_ref().is_some_and(|e| e.id == agent.execution);
+    let read = state.transcript.as_deref().filter(|_| run);
+    read.filter(|transcript| transcript.agent == agent.agent)
+}
+
 pub fn message_reader(shell: &Shell) -> Option<AgentRef> {
     let state = &shell.cockpit;
     Some(AgentRef {
@@ -381,7 +389,7 @@ pub fn send_message(shell: &mut Shell, window: &mut Window, cx: &mut Context<She
     };
     let (id, agent) = (exec.id.clone(), session.agent.clone());
     let (to, machine) = (WriteTo::Run, shell.open_machine());
-    deliver(
+    post(
         shell,
         to,
         machine,

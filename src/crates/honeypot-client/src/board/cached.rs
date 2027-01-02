@@ -3,6 +3,7 @@
 use super::*;
 use crate::cache::{CachedClient, Key, Value};
 use crate::{ClientResult, OutgoingMessage};
+use honeypot_api::changes::{Change, Topic};
 use honeypot_core::{AgentRef, ItemStatus, RequestId, TaskId};
 
 /// Reads a value of the cache; the last argument is a variant of [`Value`].
@@ -115,7 +116,12 @@ impl BoardClient for CachedClient {
         to: Option<AgentRef>,
     ) -> ClientResult<Written> {
         let sent = self.inner().write_to_task(task, message, to);
-        self.wrote_message(sent, |written| {
+        let touched = |written: &Written| Change {
+            // The agent may be woken, or the concierge asked.
+            execution: written.to.as_ref().map(|to| to.execution.clone()),
+            ..Change::in_task(task.clone(), &[Topic::Talk, Topic::Work, Topic::Concierge])
+        };
+        self.wrote_message(sent, touched, |written| {
             let talk = (written.to.as_ref())
                 .map(|to| Key::Transcript(to.execution.clone(), to.agent.clone()));
             [Key::Thread(task.clone()), Key::TaskAgents(task.clone())]
@@ -145,7 +151,8 @@ impl BoardClient for CachedClient {
         status: ItemStatus,
         note: Option<String>,
     ) -> ClientResult<()> {
-        self.wrote(self.inner().set_item(task, document, item, status, note))
+        let set = self.inner().set_item(task, document, item, status, note);
+        self.wrote_task(task, &[Topic::Work], set)
     }
 
     fn notes(&self, task: &TaskId) -> ClientResult<Vec<TaskNote>> {

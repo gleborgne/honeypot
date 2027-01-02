@@ -9,8 +9,8 @@ use honeypot_core::{MachineId, RequestId, TaskId};
 use super::{Route, Shell, answers};
 use crate::screens::decisions::sending;
 use crate::screens::{
-    agents, board, concierge, decision_queue, global_settings, orchestrations, points, review,
-    settings, thread,
+    agents, board, concierge, conversation, decision_queue, global_settings, orchestrations,
+    points, review, settings, thread,
 };
 use crate::service_process::ServiceState;
 use crate::store::Side;
@@ -246,6 +246,7 @@ impl Shell {
             | Route::Shortcuts
             | Route::Appearance => {}
         }
+        conversation::follow(self, window, cx);
         cx.notify();
     }
 

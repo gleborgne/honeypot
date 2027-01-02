@@ -329,7 +329,7 @@ impl BoardClient for MockClient {
                 text: message.text,
                 attachments,
                 delivered: true,
-                message: None,
+                message: message.id,
             },
         );
         s.board.push(

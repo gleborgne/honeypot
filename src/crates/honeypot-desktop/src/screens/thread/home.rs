@@ -18,6 +18,7 @@ use super::{
 };
 use crate::app::Shell;
 use crate::screens::account_choice;
+use crate::screens::conversation::WriteTo;
 use crate::screens::{
     agent_review, cockpit, conversation, cut_notice, lifecycle, machine_notice, points, prepare,
 };
@@ -281,9 +282,30 @@ pub(super) fn summary(
         .child(content)
         .children(
             (shell.thread.ready && shell.thread.thread.can_write())
-                .then(|| super::live_summary::align(muted(tr("ui.thread.write_task"))).pt_2()),
+                .then(|| super::live_summary::align(write_line(shell)).pt_2()),
         )
         .children(foot(shell, row, window, cx).map(super::live_summary::align))
+}
+
+/// The messages to the task that are on their way.
+fn going(shell: &Shell) -> Vec<conversation::Going> {
+    let task = shell.thread.task.clone();
+    let to = task.map(|task| WriteTo::Task(task, Tab::Home));
+    to.map(|to| conversation::going(shell, &to))
+        .unwrap_or_default()
+}
+
+/// Over the box under the summary: what it is for, or the message that leaves, since the
+/// conversation is on another page.
+fn write_line(shell: &Shell) -> Div {
+    match going(shell).pop() {
+        None => muted(tr("ui.thread.write_task")),
+        Some(message) => div()
+            .flex()
+            .gap_2()
+            .child(muted(tr("ui.thread.you_sending")).flex_none())
+            .child(div().min_w_0().truncate().child(message.title())),
+    }
 }
 
 /// What is above the columns, whatever they are.
@@ -465,6 +487,9 @@ fn talk_column(
             }
             Line::Batch(at) => logbook::card(shell, &told.logbook, at, cx),
         });
+    }
+    for message in going(shell) {
+        column = column.child(talk::going(&message, cx));
     }
     column = column
         .children(machine_notice::nothing_since(shell))

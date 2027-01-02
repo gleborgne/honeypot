@@ -5,6 +5,7 @@
 //! one. [`ConversationClient`] is a supertrait of [`super::ServiceClient`]; the HTTP and cached
 //! implementations live here, the demo one in `mock/conversation_calls.rs`.
 
+use honeypot_api::changes::{Change, Topic};
 use honeypot_core::{
     AgentRef, ChatId, ContextUse, SessionControls, SessionSettings, SettingsChange, SlashCommand,
 };
@@ -202,19 +203,30 @@ impl ConversationClient for HttpClient {
 impl CachedClient {
     /// The message left before the command arrived, or the turn ended: what the screen shows is
     /// out of date, so it is read again like after a write.
-    fn commanded<T>(&self, result: ClientResult<T>) -> ClientResult<T> {
+    pub(crate) fn commanded<T>(
+        &self,
+        conversation: &ConversationRef,
+        result: ClientResult<T>,
+    ) -> ClientResult<T> {
+        let change = match conversation {
+            ConversationRef::Agent(agent) => Change {
+                execution: Some(agent.execution.clone()),
+                ..Change::of(&[Topic::Talk, Topic::Work])
+            },
+            ConversationRef::Chat(_) => Change::of(&[Topic::Chats]),
+        };
         if matches!(&result, Err(ClientError::Api { code, .. })
             if matches!(code.as_str(), "message_delivered" | "no_turn" | "agent_not_running"))
         {
-            let _ = self.wrote(Ok(()));
+            let _ = self.wrote_in(change.clone(), Ok(()));
         }
-        self.wrote(result)
+        self.wrote_in(change, result)
     }
 }
 
 impl ConversationClient for CachedClient {
     fn stop_turn(&self, conversation: &ConversationRef) -> ClientResult<()> {
-        self.commanded(self.inner().stop_turn(conversation))
+        self.commanded(conversation, self.inner().stop_turn(conversation))
     }
 
     fn edit_message(
@@ -223,15 +235,24 @@ impl ConversationClient for CachedClient {
         message: &str,
         text: &str,
     ) -> ClientResult<()> {
-        self.commanded(self.inner().edit_message(conversation, message, text))
+        self.commanded(
+            conversation,
+            self.inner().edit_message(conversation, message, text),
+        )
     }
 
     fn remove_message(&self, conversation: &ConversationRef, message: &str) -> ClientResult<()> {
-        self.commanded(self.inner().remove_message(conversation, message))
+        self.commanded(
+            conversation,
+            self.inner().remove_message(conversation, message),
+        )
     }
 
     fn send_message_now(&self, conversation: &ConversationRef, message: &str) -> ClientResult<()> {
-        self.commanded(self.inner().send_message_now(conversation, message))
+        self.commanded(
+            conversation,
+            self.inner().send_message_now(conversation, message),
+        )
     }
 
     fn change_settings(
@@ -239,11 +260,17 @@ impl ConversationClient for CachedClient {
         conversation: &ConversationRef,
         change: &SettingsChange,
     ) -> ClientResult<SessionSettings> {
-        self.commanded(self.inner().change_settings(conversation, change))
+        self.commanded(
+            conversation,
+            self.inner().change_settings(conversation, change),
+        )
     }
 
     fn rename_agent(&self, agent: &AgentRef, name: &str) -> ClientResult<()> {
-        self.wrote(self.inner().rename_agent(agent, name))
+        self.commanded(
+            &ConversationRef::Agent(agent.clone()),
+            self.inner().rename_agent(agent, name),
+        )
     }
 
     fn commands(&self, conversation: &ConversationRef) -> ClientResult<Vec<SlashCommand>> {

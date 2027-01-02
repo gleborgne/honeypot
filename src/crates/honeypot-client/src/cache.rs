@@ -350,6 +350,25 @@ impl CachedClient {
         result
     }
 
+    /// A write of which one knows all it changes: the rest of the snapshot stays fresh.
+    pub(super) fn wrote_in<T>(&self, change: Change, result: ClientResult<T>) -> ClientResult<T> {
+        if result.is_ok() {
+            self.shared.state().touch(change.clone());
+            self.shared.broadcast(ServiceEvent::Touched(change));
+        }
+        result
+    }
+
+    /// A write to one task, of which one knows what it changes there.
+    pub(super) fn wrote_task<T>(
+        &self,
+        task: &TaskId,
+        topics: &[Topic],
+        result: ClientResult<T>,
+    ) -> ClientResult<T> {
+        self.wrote_in(Change::in_task(task.clone(), topics), result)
+    }
+
     /// A write that changed one value only: the rest of the snapshot stays fresh.
     pub(super) fn wrote_only<T>(&self, key: Key, result: ClientResult<T>) -> ClientResult<T> {
         if result.is_ok() {
@@ -424,15 +443,15 @@ impl ServiceClient for CachedClient {
     }
 
     fn snooze_task(&self, task: &TaskId, hours: u32) -> ClientResult<()> {
-        self.wrote(self.inner.snooze_task(task, hours))
+        self.wrote_task(task, &[Topic::Work], self.inner.snooze_task(task, hours))
     }
 
     fn unsnooze_task(&self, task: &TaskId) -> ClientResult<()> {
-        self.wrote(self.inner.unsnooze_task(task))
+        self.wrote_task(task, &[Topic::Work], self.inner.unsnooze_task(task))
     }
 
     fn pin_task(&self, task: &TaskId, on: bool) -> ClientResult<()> {
-        self.wrote(self.inner.pin_task(task, on))
+        self.wrote_task(task, &[Topic::Work], self.inner.pin_task(task, on))
     }
 
     fn task_fields(&self, task: &TaskId) -> ClientResult<TaskFields> {
@@ -467,7 +486,12 @@ impl ServiceClient for CachedClient {
         agent: &str,
         message: OutgoingMessage,
     ) -> ClientResult<MessageDelivery> {
-        self.wrote_message(self.inner.send_message(execution, agent, message), |_| {
+        let sent = self.inner.send_message(execution, agent, message);
+        let touched = |_: &_| Change {
+            execution: Some(execution.clone()),
+            ..Change::of(&[Topic::Talk, Topic::Work])
+        };
+        self.wrote_message(sent, touched, |_| {
             let transcript = Key::Transcript(execution.clone(), agent.to_owned());
             vec![transcript, Key::Sessions(execution.clone())]
         })
@@ -670,7 +694,7 @@ impl ServiceClient for CachedClient {
     }
 
     fn stop_chat(&self, chat: &ChatId) -> ClientResult<()> {
-        self.wrote(self.inner.stop_chat(chat))
+        self.wrote_in(Change::of(&[Topic::Chats]), self.inner.stop_chat(chat))
     }
 
     fn delete_chat(&self, chat: &ChatId) -> ClientResult<()> {
@@ -684,11 +708,15 @@ impl ServiceClient for CachedClient {
 
     fn send_chat(&self, chat: &ChatId, message: OutgoingMessage) -> ClientResult<MessageDelivery> {
         let sent = self.inner.send_chat(chat, message);
-        self.wrote_message(sent, |_| vec![Key::Chat(chat.clone())])
+        let touched = |_: &_| Change::of(&[Topic::Chats]);
+        self.wrote_message(sent, touched, |_| vec![Key::Chat(chat.clone())])
     }
 
     fn answer_chat(&self, chat: &ChatId, request: &RequestId, allow: bool) -> ClientResult<()> {
-        self.wrote(self.inner.answer_chat(chat, request, allow))
+        self.wrote_in(
+            Change::of(&[Topic::Chats]),
+            self.inner.answer_chat(chat, request, allow),
+        )
     }
 
     fn look_at_files(&self) {

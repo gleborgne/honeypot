@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use gpui_kit::*;
-use honeypot_core::TaskId;
 use honeypot_core::pull_request::ProjectPulls;
+use honeypot_core::{AgentRef, TaskId};
 
 use super::agent_name::Naming;
 use super::agent_waiting::Editing;
@@ -374,6 +374,25 @@ impl ThreadState {
         self.page_of(task, tab)?.message.as_mut()
     }
 
+    pub fn has_composer(&self, task: &TaskId, tab: &Tab) -> bool {
+        self.task.as_ref() == Some(task)
+            && self
+                .work
+                .pages
+                .get(tab)
+                .is_some_and(|page| page.message.is_some())
+    }
+
+    /// The conversation of the open task, as last read.
+    pub fn said(&self) -> &TaskThread {
+        &self.thread
+    }
+
+    /// What the page of this agent shows.
+    pub fn transcript(&self, agent: &AgentRef) -> Option<&AgentTranscript> {
+        self.page(&Tab::Agent(agent.clone())).transcript.as_deref()
+    }
+
     pub(super) fn agent_count(&self) -> usize {
         self.runs.iter().map(|r| r.agents.len()).sum()
     }
@@ -470,7 +489,7 @@ pub fn send(
         shell.machine_of(task),
     );
     let task = task.clone();
-    conversation::deliver(
+    conversation::post(
         shell,
         to,
         machine,

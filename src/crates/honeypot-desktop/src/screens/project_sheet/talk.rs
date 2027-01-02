@@ -35,7 +35,10 @@ pub fn send(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(message) = shell.sheets.composer.message(cx) else {
         return;
     };
-    conversation::deliver_then(
+    if let Some(open) = shell.sheets.open.as_ref() {
+        open.talk_scroll.scroll_to_bottom();
+    }
+    conversation::post(
         shell,
         WriteTo::Project,
         None,
@@ -47,11 +50,6 @@ pub fn send(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             let chat = view.conversation.chat;
             let chat = chat.ok_or_else(|| ClientError::NotFound(project.to_string()))?;
             client.send_chat(&chat, message)
-        },
-        |shell, _, _, _| {
-            if let Some(open) = shell.sheets.open.as_ref() {
-                open.talk_scroll.scroll_to_bottom();
-            }
         },
     );
 }
@@ -87,10 +85,11 @@ pub(super) fn render(shell: &Shell, open: &Open, cx: &mut Context<Shell>) -> Any
     let pieces = pieces(entries, view);
     let busy = open.chat.as_ref().and_then(|chat| chat.live.as_ref());
     let busy = busy.is_some_and(|live| live.busy);
-    let body = if pieces.is_empty() && !busy {
+    let going = conversation::going_bubbles(shell, &WriteTo::Project, cx);
+    let body = if pieces.is_empty() && going.is_empty() && !busy {
         empty().into_any_element()
     } else {
-        said(shell, open, pieces, busy, cx)
+        said(shell, open, pieces, going, busy, cx)
     };
     let composer = &shell.sheets.composer;
     let message = conversation::render(composer, "sheet-talk", &WriteTo::Project, None, cx);
@@ -235,6 +234,7 @@ fn said(
     shell: &Shell,
     open: &Open,
     pieces: Vec<Piece>,
+    going: Vec<Div>,
     busy: bool,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
@@ -254,13 +254,15 @@ fn said(
             Piece::Said(messages) => column.children(source.as_ref().map(|source| {
                 let id = format!("sheet-said-{n}");
                 let thumbs = &shell.store.thumbs;
-                conversation::column(messages, None, &id, source, thumbs, answer, cx)
+                conversation::column(messages, Vec::new(), None, &id, source, thumbs, answer, cx)
             })),
             Piece::Card(card) => column.child(card_line(open, card, launcher.as_deref(), cx)),
             Piece::News(news) => column.child(news_line(n, news, cx)),
         };
     }
-    let column = column.children(busy.then(|| conversation::working_line(tr("ui.chats.working"))));
+    let column = column
+        .children(going)
+        .children(busy.then(|| conversation::working_line(tr("ui.chats.working"))));
     div()
         .id("sheet-talk-list")
         .flex()

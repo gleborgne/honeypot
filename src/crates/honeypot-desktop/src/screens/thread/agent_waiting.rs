@@ -8,6 +8,7 @@ use honeypot_core::{AgentRef, TaskId};
 use super::agent_talk::Reader;
 use crate::app::Shell;
 use crate::dictation;
+use crate::screens::conversation::{self, Going, WriteTo};
 use honeypot_client::ConversationRef;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
@@ -21,6 +22,37 @@ pub(super) struct Editing {
     /// Without a picture, an empty text is no message.
     pictures: bool,
     input: Entity<TextareaState>,
+}
+
+/// The messages to this agent that its conversation does not show yet.
+pub(super) fn going(reader: &Reader) -> Vec<Going> {
+    let task = reader.shell.thread.task.clone();
+    let to = task.map(|task| WriteTo::Task(task, reader.tab.clone()));
+    to.map(|to| conversation::going(reader.shell, &to))
+        .unwrap_or_default()
+}
+
+/// A message written now waits for the end of the turn: it shows here, not in the conversation.
+pub(super) fn queues(reader: &Reader) -> bool {
+    let transcript = reader.page().transcript.as_ref();
+    let live = transcript.and_then(|transcript| transcript.live);
+    live.is_some_and(|live| live.busy && live.queues_mid_turn)
+}
+
+fn going_row(message: &Going) -> AnyElement {
+    let words = div().flex_1().min_w_0().truncate();
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(icon_colored(
+            AppIcon::Waiting,
+            ICON_SMALL,
+            theme::TEXT_SUBTLE,
+        ))
+        .child(words.child(message.title()))
+        .child(muted(tr("ui.thread.sending")))
+        .into_any_element()
 }
 
 /// The waiting messages; `None` when there is none. The text being changed stays when its message
@@ -47,6 +79,9 @@ pub(super) fn card(reader: &Reader, talk: Option<&Talk>, cx: &mut Context<Shell>
     }
     if let Some(editing) = editing.filter(|_| !edited) {
         rows.push(edit_row(reader, editing, cx));
+    }
+    if queues(reader) {
+        rows.extend(going(reader).iter().map(going_row));
     }
     if rows.is_empty() {
         return None;

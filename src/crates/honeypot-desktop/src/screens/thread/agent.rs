@@ -108,6 +108,12 @@ pub fn render(
         }
         Some(talk) => conversation_of(&reader, talk, jump, &mut shown, cx),
     }
+    let going = agent_waiting::going(&reader);
+    if !shown.later && !agent_waiting::queues(&reader) {
+        for message in &going {
+            shown.push(None, agent_talk::going(&reader, message, cx));
+        }
+    }
     if !reader.page().reading.only_pictures && !shown.later {
         for ask in asks {
             shown.push(None, ask);

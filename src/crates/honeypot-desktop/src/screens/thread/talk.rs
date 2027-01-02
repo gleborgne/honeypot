@@ -11,7 +11,7 @@ use super::ask_card::{Ask, Layout, decision_view, in_talk, question};
 use super::{open_tab, page_parts::column, spoken::spoken};
 use crate::app::Shell;
 use crate::screens::board::proposal_view;
-use crate::screens::conversation;
+use crate::screens::conversation::{self, Going};
 use honeypot_client::{AttachmentSource, Decision, DecisionBody};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
@@ -431,6 +431,22 @@ fn human(
             .text_color(c(theme::TEXT_SUBTLE))
             .child(tr("ui.chats.waiting"))
     }))
+}
+
+/// A message that has just left: as it will be, with its state where the time will be.
+pub(super) fn going(message: &Going, cx: &mut Context<Shell>) -> Div {
+    let mut column = from_you(
+        div()
+            .text_size(theme::text_meta())
+            .text_color(c(theme::TEXT_SUBTLE))
+            .child(tr("ui.thread.you_sending")),
+    );
+    if !message.text.is_empty() {
+        let id = format!("say-{}", message.id);
+        let words = selectable(id, message.text.clone());
+        column = column.child(fitted(bubble(true).child(words)).justify_end());
+    }
+    column.children(message.images(cx))
 }
 
 /// A document in the conversation: a click opens it.

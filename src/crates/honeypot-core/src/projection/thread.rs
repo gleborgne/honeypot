@@ -58,7 +58,7 @@ pub enum ThreadItem {
         attachments: Vec<Attachment>,
         /// False while the message waits for the end of the running turn.
         delivered: bool,
-        /// Its id in the conversation of its agent; absent when it was written to the task.
+        /// Its id: in the conversation of its agent, or in the journal of the task without `to`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         message: Option<String>,
     },
@@ -136,6 +136,9 @@ pub struct QuestionAnswer {
     pub by: Actor,
     #[serde(default)]
     pub source: Option<AnswerSource>,
+    /// The id of the message that answered ([`crate::sent`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
     pub at: Timestamp,
 }
 
@@ -184,7 +187,7 @@ pub fn task_thread(events: &[EventEnvelope<TaskEvent>]) -> Vec<ThreadEntry> {
                 text: text.clone(),
                 attachments: Vec::new(),
                 delivered: !to_sort || settled.contains(id.as_str()),
-                message: None,
+                message: Some(id.clone()),
             },
             TaskEvent::DocumentPublished {
                 document,
@@ -406,6 +409,7 @@ pub fn run_thread(
                 answer: given,
                 by,
                 source,
+                message,
                 ..
             } => {
                 for entry in &mut out {
@@ -418,6 +422,7 @@ pub fn run_thread(
                             answer: given.clone(),
                             by: by.clone(),
                             source: source.clone(),
+                            message: message.clone(),
                             at: env.ts,
                         });
                     }

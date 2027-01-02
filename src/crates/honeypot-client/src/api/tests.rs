@@ -719,8 +719,7 @@ fn message_body_sends_images_in_base64() {
             media_type: "image/png".into(),
             bytes: b"abc".to_vec(),
         }],
-        hold: false,
-        id: None,
+        ..OutgoingMessage::default()
     };
     assert_eq!(
         message_body(&message),

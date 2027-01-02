@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use honeypot_client::TranscriptEntry;
 use honeypot_core::ProjectId;
 
 use crate::app::{Route, Shell};
@@ -143,6 +144,17 @@ impl Open {
             None => self.chat = None,
         }
     }
+}
+
+/// The project whose sheet is open.
+pub(super) fn shown(shell: &Shell) -> Option<ProjectId> {
+    Some(shell.sheets.open.as_ref()?.project.clone())
+}
+
+/// What was said in its conversation.
+pub(super) fn entries(shell: &Shell) -> &[TranscriptEntry] {
+    let chat = shell.sheets.open.as_ref().and_then(|o| o.chat.as_ref());
+    chat.map_or(&[], |chat| &chat.entries)
 }
 
 /// Opens the sheet of `project` over the screen.

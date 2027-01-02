@@ -11,6 +11,11 @@ pub fn is_message_id(id: &str) -> bool {
     (16..=64).contains(&id.len()) && id.bytes().all(allowed)
 }
 
+/// A new id, for a message about to leave.
+pub fn new_message_id() -> String {
+    uuid::Uuid::now_v7().to_string()
+}
+
 /// The id of the pictures of message `id`, when they go ahead of its text.
 pub fn pictures_ahead(id: &str) -> String {
     format!("{id}-pictures")
@@ -39,6 +44,7 @@ mod tests {
 
     #[test]
     fn an_id_is_safe_in_a_file_name() {
+        assert!(is_message_id(&new_message_id()));
         assert!(is_message_id("0123456789abcdef0123456789abcdef"));
         assert!(is_message_id("0198c5f0-aaaa-7000-8000-0123456789ab"));
         let long = "a".repeat(65);

@@ -16,7 +16,7 @@ use super::state::Page;
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::background_row::background_row;
-use crate::screens::conversation::{self, DRAWN, SENT};
+use crate::screens::conversation::{self, DRAWN, Going, SENT};
 use honeypot_client::{AttachmentSource, TaskPlace};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
@@ -96,6 +96,32 @@ fn meta(text: impl Into<SharedString>) -> Div {
         .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(text.into())
+}
+
+/// A message that has just left: as it will be, with its state where the time will be.
+pub(super) fn going(reader: &Reader, message: &Going, cx: &mut Context<Shell>) -> AnyElement {
+    let id = format!("work-{}", message.id);
+    div()
+        .flex()
+        .flex_col()
+        .items_end()
+        .gap_1p5()
+        .children(
+            (!message.text.is_empty())
+                .then(|| my_words().child(spoken(reader.shell, id, &message.text, cx))),
+        )
+        .children(message.images(cx))
+        .child(meta(tr("ui.thread.you_sending")))
+        .into_any_element()
+}
+
+fn my_words() -> Div {
+    div()
+        .max_w(relative(0.82))
+        .px_4()
+        .py(px(10.))
+        .rounded(theme::radius_section())
+        .bg(c(theme::SURFACE_MUTED))
 }
 
 pub(super) fn piece_view(
@@ -260,15 +286,9 @@ fn work_view(reader: &Reader, work: &Work, cx: &mut Context<Shell>) -> AnyElemen
                 .flex_col()
                 .items_end()
                 .gap_1p5()
-                .children((!text.is_empty()).then(|| {
-                    div()
-                        .max_w(relative(0.82))
-                        .px_4()
-                        .py(px(10.))
-                        .rounded(theme::radius_section())
-                        .bg(c(theme::SURFACE_MUTED))
-                        .child(long_text(reader, *seq, text, cx))
-                }))
+                .children(
+                    (!text.is_empty()).then(|| my_words().child(long_text(reader, *seq, text, cx))),
+                )
                 .children((!images.is_empty()).then(|| stored(reader, *seq, images, SENT, cx)))
                 .child(meta(format!("{who}, {}", reader.stamp(*at))))
                 .into_any_element()

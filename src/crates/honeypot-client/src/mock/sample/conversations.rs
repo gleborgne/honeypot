@@ -64,7 +64,7 @@ pub(in crate::mock) fn converse(
     message: &OutgoingMessage,
     answer: &str,
 ) {
-    let id = format!("m{}", entries.len() + 1);
+    let id = (message.id.clone()).unwrap_or_else(|| format!("m{}", entries.len() + 1));
     let attachments = message
         .images
         .iter()
