@@ -568,7 +568,7 @@ resumed:
     let folder = run.f.folder_of(&run.id);
     engine.recover_interrupted(&folder).unwrap();
     let left = engine
-        .leave_message(&run.id, &folder, AGENT, &"And the docs.".into())
+        .leave_message(&run.id, &folder, AGENT, &"And the docs.".into(), None)
         .unwrap();
     assert!(matches!(left, Left::ForResume(_)), "{left:?}");
     let handle = engine
@@ -622,7 +622,7 @@ resumed:
     engine.recover_interrupted(&folder).unwrap();
     let mut ids = Vec::new();
     for text in ["Take me back.", "Keep me."] {
-        match engine.leave_message(&run.id, &folder, AGENT, &text.into()) {
+        match engine.leave_message(&run.id, &folder, AGENT, &text.into(), None) {
             Ok(Left::ForResume(sent)) => ids.push(sent.id),
             other => panic!("{other:?}"),
         }

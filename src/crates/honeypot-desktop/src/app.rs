@@ -281,6 +281,8 @@ pub struct Shell {
     /// The dialog of the Accounts page.
     pub accounts: Option<crate::screens::accounts::Dialog>,
     pub accounts_page: crate::screens::accounts::PageState,
+    /// The messages on their way, in every conversation.
+    pub(crate) outbox: crate::screens::conversation::Messages,
     /// The sheet of a project, over any screen.
     pub sheets: crate::screens::project_sheet::ProjectSheets,
     pub cockpit: cockpit::CockpitState,
@@ -379,6 +381,7 @@ impl Shell {
             addable_projects: Vec::new(),
             launch: None,
             checks: launch_checks::ChecksState::default(),
+            outbox: Default::default(),
             add_folder: add_folder::AddFolderState::default(),
             remove_project: None,
             close_task: None,

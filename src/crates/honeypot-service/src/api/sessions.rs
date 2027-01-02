@@ -20,12 +20,13 @@ use honeypot_core::{
     AgentRef, ContextUse, EventEnvelope, ExecutionEvent, ExecutionId, HarnessKind, SessionControls,
     SessionSettings,
 };
-use honeypot_engine::messages::{self, SentMessage, SessionInfo};
+use honeypot_engine::messages::{self, Sending, SentMessage, SessionInfo};
 use honeypot_engine::{AtRest, Typed, at_rest};
 use honeypot_harness::{ImageInput, UserMessage};
 use serde::{Deserialize, Serialize};
 
 use super::afterword::write_to;
+use super::receipts::{Before, once};
 use super::{ApiJson, ApiQuery, execution_id};
 
 mod window;
@@ -46,6 +47,10 @@ pub struct MessageBody {
     /// Wait for the end of the running turn, even when the harness could read it at once.
     #[serde(default)]
     pub(super) hold: bool,
+    /// Chosen by the client: the same one again does nothing and gets the same answer. Absent:
+    /// every call is another message.
+    #[serde(default)]
+    pub(super) id: Option<String>,
 }
 
 impl From<MessageBody> for UserMessage {
@@ -314,22 +319,50 @@ pub async fn send(
     Path((execution, agent)): Path<(String, String)>,
     ApiJson(body): ApiJson<MessageBody>,
 ) -> ApiResult<(StatusCode, Json<SentMessage>)> {
-    let core = &state.core;
-    let id = execution_id(execution);
+    let core = Arc::clone(&state.core);
+    let key = body.id.clone();
+    let sent = once(&state.core, key, |key| async move {
+        let to = AgentRef {
+            execution: execution_id(execution),
+            agent,
+        };
+        send_once(&core, to, body, key).await
+    });
+    Ok((StatusCode::CREATED, Json(sent.await?)))
+}
+
+async fn send_once(
+    core: &Core,
+    to: AgentRef,
+    body: MessageBody,
+    key: Option<String>,
+) -> ApiResult<SentMessage> {
+    let id = to.execution.clone();
     if core.exec_ref(&id).is_none() {
         return Err(ApiError::not_found(
             "unknown_execution",
             format!("no execution {id}"),
         ));
     }
-    let hold = body.hold;
-    let sent = write_to(core, &id, &agent, body.into(), hold).await?;
-    let to = AgentRef {
-        execution: id,
-        agent,
+    let sending = Sending {
+        hold: body.hold,
+        id: key,
     };
+    let message: UserMessage = body.into();
+    if let Some(key) = &sending.id
+        && let Some(before) = Before::of_run(core, &id, key)?
+    {
+        before.check(Some(&to), &message)?;
+        before.finish(core, &message, &sending).await?;
+        return Ok(SentMessage {
+            id: key.clone(),
+            delivery: before.delivery,
+            attachments: before.attachments,
+        });
+    }
+    let sent = write_to(core, &id, &to.agent, message, sending).await?;
     super::documents::discussed(core, &to, &sent.id);
-    Ok((StatusCode::CREATED, Json(sent)))
+    Ok(sent)
 }
 
 /// An image of a human message, from an `attachments/` folder of the data folder.

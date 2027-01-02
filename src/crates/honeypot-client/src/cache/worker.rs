@@ -36,6 +36,17 @@ impl State {
         }
     }
 
+    /// The same, before what waits already.
+    pub(super) fn read_first(&mut self, key: Key) {
+        let waits = self.queue.contains(&key);
+        self.queue.retain(|other| *other != key);
+        if self.queued.insert(key.clone()) || waits {
+            self.queue.push_front(key);
+        } else {
+            self.written.insert(key);
+        }
+    }
+
     /// Keep a working set of detail screens. Global and offline board snapshots
     /// stay available, and a pending refresh must retain its ordering information.
     pub(super) fn trim_details(&mut self) -> Option<Entry> {

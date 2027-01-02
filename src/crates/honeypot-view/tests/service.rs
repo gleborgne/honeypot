@@ -448,6 +448,7 @@ fn opens_agents_and_free_chats_of_the_real_service() {
                     bytes: PNG.to_vec(),
                 }],
                 hold: false,
+                id: None,
             },
         )
         .unwrap();

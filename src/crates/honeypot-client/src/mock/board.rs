@@ -118,6 +118,7 @@ impl Demo {
                     answer: HumanAnswer::Reply { text: reply },
                     by: Actor::Human,
                     source: None,
+                    message: None,
                     at: Timestamp::now(),
                 }),
                 withdrawn: false,

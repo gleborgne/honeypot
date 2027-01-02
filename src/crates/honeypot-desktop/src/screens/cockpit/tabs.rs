@@ -8,7 +8,7 @@ use super::diff_tab::diff_tab;
 use super::log_tab::log_tab;
 use super::{Tab, answer_permission};
 use crate::app::Shell;
-use crate::screens::conversation::{self};
+use crate::screens::conversation::{self, WriteTo};
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -151,8 +151,16 @@ fn chat_tab(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     let messages = viewmodel::chat_messages(&transcript.entries);
     let busy = transcript.live.is_some_and(|l| l.busy);
     let source = AttachmentSource::Execution(exec.id.clone());
+    // The box may write to another agent than the one shown.
+    let here = super::message_reader(shell).is_some_and(|to| to.agent == transcript.agent);
+    let going = if here {
+        conversation::going_bubbles(shell, &WriteTo::Run, cx)
+    } else {
+        Vec::new()
+    };
     conversation::bubbles(
         &messages,
+        going,
         busy,
         "agent-chat",
         &source,

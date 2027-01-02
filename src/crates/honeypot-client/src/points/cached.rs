@@ -3,6 +3,7 @@
 use super::*;
 use crate::ServiceClient;
 use crate::cache::{CachedClient, Key, Value};
+use honeypot_api::changes::Topic;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum PointsKey {
@@ -52,35 +53,47 @@ impl CachedClient {
 
 impl PointsClient for CachedClient {
     fn new_point(&self, task: &TaskId, point: &NewPoint) -> ClientResult<PointView> {
-        self.wrote(self.inner().new_point(task, point))
+        self.wrote_task(task, &[Topic::Work], self.inner().new_point(task, point))
     }
 
     fn edit_point(&self, task: &TaskId, id: u64, edit: &PointEdit) -> ClientResult<PointView> {
-        self.wrote(self.inner().edit_point(task, id, edit))
+        self.wrote_task(
+            task,
+            &[Topic::Work],
+            self.inner().edit_point(task, id, edit),
+        )
     }
 
     fn delete_point(&self, task: &TaskId, id: u64) -> ClientResult<()> {
-        self.wrote(self.inner().delete_point(task, id))
+        self.wrote_task(task, &[Topic::Work], self.inner().delete_point(task, id))
     }
 
     fn take_back_point(&self, task: &TaskId, id: u64) -> ClientResult<()> {
-        self.wrote(self.inner().take_back_point(task, id))
+        self.wrote_task(task, &[Topic::Work], self.inner().take_back_point(task, id))
     }
 
     fn drop_point(&self, task: &TaskId, id: u64, reason: Option<&str>) -> ClientResult<()> {
-        self.wrote(self.inner().drop_point(task, id, reason))
+        self.wrote_task(
+            task,
+            &[Topic::Work],
+            self.inner().drop_point(task, id, reason),
+        )
     }
 
     fn restore_point(&self, task: &TaskId, id: u64) -> ClientResult<PointView> {
-        self.wrote(self.inner().restore_point(task, id))
+        self.wrote_task(task, &[Topic::Work], self.inner().restore_point(task, id))
     }
 
     fn judge_point(&self, task: &TaskId, id: u64, says: &Judgement) -> ClientResult<PointView> {
-        self.wrote(self.inner().judge_point(task, id, says))
+        self.wrote_task(
+            task,
+            &[Topic::Work],
+            self.inner().judge_point(task, id, says),
+        )
     }
 
     fn order_points(&self, task: &TaskId, ids: &[u64]) -> ClientResult<()> {
-        self.wrote(self.inner().order_points(task, ids))
+        self.wrote_task(task, &[Topic::Work], self.inner().order_points(task, ids))
     }
 
     fn promise_points(
@@ -89,7 +102,11 @@ impl PointsClient for CachedClient {
         ids: &[u64],
         to: Option<PointPromise>,
     ) -> ClientResult<()> {
-        self.wrote(self.inner().promise_points(task, ids, to))
+        self.wrote_task(
+            task,
+            &[Topic::Work],
+            self.inner().promise_points(task, ids, to),
+        )
     }
 
     fn points_route(&self, task: &TaskId) -> ClientResult<Option<PointsRoute>> {
@@ -124,7 +141,11 @@ impl PointsClient for CachedClient {
         text: &str,
         place: Option<&PointPlace>,
     ) -> ClientResult<PrivatePoint> {
-        self.wrote(self.inner().add_private_point(task, text, place))
+        self.wrote_task(
+            task,
+            &[Topic::Private],
+            self.inner().add_private_point(task, text, place),
+        )
     }
 
     fn edit_private_point(
@@ -134,11 +155,19 @@ impl PointsClient for CachedClient {
         text: &str,
         place: Option<&PointPlace>,
     ) -> ClientResult<PrivatePoint> {
-        self.wrote(self.inner().edit_private_point(task, id, text, place))
+        self.wrote_task(
+            task,
+            &[Topic::Private],
+            self.inner().edit_private_point(task, id, text, place),
+        )
     }
 
     fn delete_private_point(&self, task: &TaskId, id: &str) -> ClientResult<()> {
-        self.wrote(self.inner().delete_private_point(task, id))
+        self.wrote_task(
+            task,
+            &[Topic::Private],
+            self.inner().delete_private_point(task, id),
+        )
     }
 
     fn share_private_point(
@@ -147,7 +176,11 @@ impl PointsClient for CachedClient {
         id: &str,
         review: bool,
     ) -> ClientResult<PointView> {
-        self.wrote(self.inner().share_private_point(task, id, review))
+        self.wrote_task(
+            task,
+            &[Topic::Work, Topic::Private],
+            self.inner().share_private_point(task, id, review),
+        )
     }
 
     fn review_draft(&self, task: &TaskId) -> ClientResult<ReviewDraft> {

@@ -491,6 +491,9 @@ pub enum ExecutionEvent {
         /// The phone the answer came from. Absent: the PC.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         device: Option<DeviceRef>,
+        /// The id of the message that answered: see [`crate::sent`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
     },
     /// The code of `repo` was restored to a checkpoint ("undo this step").
     CheckpointRestored {

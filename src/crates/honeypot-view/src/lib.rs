@@ -40,6 +40,7 @@ pub mod message_box;
 pub mod namesakes;
 pub mod neighbour;
 pub mod outage;
+pub mod outbox;
 pub mod own_commands;
 pub mod palette;
 pub mod palette_commands;

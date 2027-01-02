@@ -5,6 +5,7 @@
 //! Limits and wording come from `viewmodel` (unit-tested); this module only wires GPUI.
 
 mod fold;
+mod leaving;
 mod pictures;
 mod sending;
 mod slash_menu;
@@ -12,8 +13,9 @@ mod suggestion;
 mod write_box;
 
 pub use fold::settle;
+pub use leaving::{Going, Messages, follow, going, going_bubbles, post, show_going};
 pub use pictures::{DRAWN, SENT, stored_image, stored_images};
-pub use sending::{deliver, deliver_then};
+pub use sending::deliver_then;
 pub use write_box::{Extras, write_box};
 
 use std::path::Path;
@@ -59,6 +61,14 @@ impl WriteTo {
             Self::Run => Some(cockpit::composer(shell)),
             Self::Task(task, tab) => shell.thread.composer(task, tab),
             Self::Project => Some(shell.sheets.composer()),
+        }
+    }
+
+    /// Its box is there, drawn or not.
+    fn has_field(&self, shell: &Shell) -> bool {
+        match self {
+            Self::Task(task, tab) => shell.thread.has_composer(task, tab),
+            Self::Chat | Self::Run | Self::Project => true,
         }
     }
 
@@ -131,7 +141,7 @@ pub struct Composer {
     /// The commands of the harness, while the human writes a `/`.
     pub commands: slash_menu::SlashMenu,
     fold: fold::Fold,
-    /// What the service does not have yet.
+    /// What starts a new agent: the page waits for it.
     sending: Option<sending::Sending>,
 }
 
@@ -180,6 +190,7 @@ impl Composer {
             text,
             images: self.images.clone(),
             hold: false,
+            id: None,
         })
     }
 }
@@ -450,10 +461,12 @@ pub fn tool_icon(tool: &viewmodel::ToolUse) -> AppIcon {
 /// Answers a permission shown in a conversation: `(request, allow)`.
 pub type Answer = fn(&mut Shell, RequestId, bool, &mut Window, &mut Context<Shell>);
 
-/// The bubbles of a conversation, oldest first, and a "working" line while a turn runs.
+/// The bubbles of a conversation, oldest first, the messages on their way (`going`), and a "working" line while a turn runs.
 /// `source` says where the images of the messages are served from.
+#[allow(clippy::too_many_arguments)]
 pub fn bubbles(
     messages: &[ChatMessage],
+    going: Vec<Div>,
     busy: bool,
     id: &'static str,
     source: &AttachmentSource,
@@ -463,6 +476,7 @@ pub fn bubbles(
 ) -> Stateful<Div> {
     bubbles_with_status(
         messages,
+        going,
         busy.then(|| tr("ui.chats.working")),
         id,
         source,
@@ -485,8 +499,10 @@ pub fn working_line(text: SharedString) -> Div {
 }
 
 /// Same as [`bubbles`] with the text of the working line (`None`: no turn is running).
+#[allow(clippy::too_many_arguments)]
 pub fn bubbles_with_status(
     messages: &[ChatMessage],
+    going: Vec<Div>,
     status: Option<SharedString>,
     id: &'static str,
     source: &AttachmentSource,
@@ -504,12 +520,30 @@ pub fn bubbles_with_status(
         .items_center()
         .px_5()
         .overflow_y_scroll();
-    list.child(column(messages, status, id, source, thumbs, answer, cx).py_5())
+    list.child(column(messages, going, status, id, source, thumbs, answer, cx).py_5())
+}
+
+/// What the human said, in the free chats and the technical details.
+fn my_bubble() -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .min_w_0()
+        .max_w(px(560.))
+        .px_3p5()
+        .py_2p5()
+        .rounded(theme::radius_section())
+        .rounded_br(theme::radius_tiny())
+        .bg(c(theme::INVERSE))
+        .text_color(c(theme::ON_INVERSE))
 }
 
 /// The bubbles alone, for a place that scrolls by itself.
+#[allow(clippy::too_many_arguments)]
 pub fn column(
     messages: &[ChatMessage],
+    going: Vec<Div>,
     status: Option<SharedString>,
     id: &str,
     source: &AttachmentSource,
@@ -532,18 +566,7 @@ pub fn column(
                 waiting,
                 ..
             } => {
-                let mut bubble = div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .min_w_0()
-                    .max_w(px(560.))
-                    .px_3p5()
-                    .py_2p5()
-                    .rounded(theme::radius_section())
-                    .rounded_br(theme::radius_tiny())
-                    .bg(c(theme::INVERSE))
-                    .text_color(c(theme::ON_INVERSE));
+                let mut bubble = my_bubble();
                 if !text.is_empty() {
                     bubble = bubble.child(selectable(format!("{id}-said-{n}"), text.clone()));
                 }
@@ -727,6 +750,7 @@ pub fn column(
                 .child(selectable(format!("{id}-error-{n}"), text.clone())),
         });
     }
+    column = column.children(going);
     if let Some(status) = status {
         column = column.child(working_line(status));
     }

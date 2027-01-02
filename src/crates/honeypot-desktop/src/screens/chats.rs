@@ -142,6 +142,11 @@ pub fn composer(shell: &mut Shell) -> &mut Composer {
     &mut shell.chats.composer
 }
 
+/// The open chat, as the service last said it.
+pub(super) fn detail(shell: &Shell) -> Option<&ChatDetail> {
+    shell.chats.open()
+}
+
 pub fn selected(shell: &Shell) -> Option<ChatId> {
     shell.chats.selected.clone()
 }
@@ -168,7 +173,8 @@ pub fn send(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         return;
     };
     let to = conversation::WriteTo::Chat;
-    conversation::deliver(
+    shell.chats.scroll.scroll_to_bottom();
+    conversation::post(
         shell,
         to,
         None,
@@ -269,11 +275,13 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         Some(file) => trf("ui.chats.writing", &[("file", file.clone())]),
         None => tr("ui.chats.working"),
     });
-    let body = if messages.is_empty() && !busy {
+    let going = conversation::going_bubbles(shell, &WriteTo::Chat, cx);
+    let body = if messages.is_empty() && going.is_empty() && !busy {
         empty_conversation().into_any_element()
     } else {
         conversation::bubbles_with_status(
             &messages,
+            going,
             status,
             "chat-messages",
             &source,

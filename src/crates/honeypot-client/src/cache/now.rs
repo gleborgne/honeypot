@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// How long a message that went through waits for the conversation that shows it.
+/// How long a write waits for the value that shows it.
 const SHOWN_WITHIN: Duration = Duration::from_secs(2);
 
 impl CachedClient {
@@ -18,26 +18,41 @@ impl CachedClient {
         }
     }
 
-    /// A message went through. What shows it is read again before this returns, so that a screen
-    /// can empty its field and show the message at the same moment. A slow read is not waited for:
-    /// the message is sent, whatever becomes of it.
+    /// A message went through. Only what it touches is out of date, and what shows it is read
+    /// before the rest. It does not wait for that: the screen shows the message already.
     pub(crate) fn wrote_message<T>(
         &self,
         result: ClientResult<T>,
+        touched: impl FnOnce(&T) -> Change,
         shown_in: impl FnOnce(&T) -> Vec<Key>,
     ) -> ClientResult<T> {
         let answer = result?;
-        self.shared.invalidate();
-        let known: Vec<Key> = {
-            let state = self.shared.state();
-            let mut keys = shown_in(&answer);
-            for key in shown_in_recent(&state, &keys) {
-                keys.push(key);
+        let change = touched(&answer);
+        {
+            let mut state = self.shared.state();
+            state.touch(change.clone());
+            for key in on_screen(&state, shown_in(&answer)) {
+                state.read_first(key);
             }
-            // What no screen has read is not on screen.
-            keys.into_iter()
-                .filter(|key| state.entries.contains_key(key))
-                .collect()
+        }
+        self.shared.work.notify_all();
+        self.shared.broadcast(ServiceEvent::Touched(change));
+        Ok(answer)
+    }
+
+    /// A write, and the value that shows it: it is read again before this returns, so that the
+    /// screen never draws the one from before. A slow read is not waited for.
+    pub(crate) fn wrote_shown<T>(
+        &self,
+        result: ClientResult<T>,
+        change: Change,
+        key: Key,
+    ) -> ClientResult<T> {
+        let answer = result?;
+        let known = {
+            let mut state = self.shared.state();
+            state.touch(change.clone());
+            on_screen(&state, vec![key])
         };
         let (done, reads) = channel();
         for key in known {
@@ -57,7 +72,7 @@ impl CachedClient {
             .recv_timeout(limit.saturating_duration_since(Instant::now()))
             .is_ok()
         {}
-        self.shared.broadcast(ServiceEvent::Changed);
+        self.shared.broadcast(ServiceEvent::Touched(change));
         Ok(answer)
     }
 }
@@ -98,6 +113,13 @@ impl Shared {
         drop((previous, evicted));
         value
     }
+}
+
+/// These values and the recent part of the same conversations, without those no screen has read.
+fn on_screen(state: &State, mut keys: Vec<Key>) -> Vec<Key> {
+    keys.extend(shown_in_recent(state, &keys));
+    keys.retain(|key| state.entries.contains_key(key));
+    keys
 }
 
 /// Refresh the most recently viewed suffix alongside any full cockpit transcript.

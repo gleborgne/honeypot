@@ -58,6 +58,7 @@ impl State {
             text: options.chat.unwrap_or_default(),
             images: Vec::new(),
             hold: false,
+            id: None,
         };
         converse(&mut entries, &words, "(réponse simulée de l'agent)");
         self.agent_chats.push((agent.id.clone(), entries));

@@ -9,7 +9,7 @@ use honeypot_core::{
 use tokio::sync::oneshot;
 
 use crate::error::EngineError;
-use crate::messages;
+use crate::messages::{self, AnswerOrigin};
 use crate::scheduler::WaitReason;
 use crate::slot::AgentSlot;
 use crate::sync::lock;
@@ -183,13 +183,13 @@ impl ExecutionCtx {
         by: Actor,
         source: Option<AnswerSource>,
         words: ReviewWords,
-        device: Option<DeviceRef>,
+        from: AnswerOrigin,
     ) -> Result<(), EngineError> {
         // From the look at the code to the answer in the journal: one answer at a time, and no
         // agent goes back to work in between.
         let hold = self.hold_gate();
-        self.leave_gate(&hold, request, &answer, words, device.is_some())?;
-        self.settle(request, answer, None, by, source, device)
+        self.leave_gate(&hold, request, &answer, words, from.device.is_some())?;
+        self.settle(request, answer, None, by, source, from)
     }
 
     /// The human chose between two versions of a file, from their comparison.
@@ -201,7 +201,14 @@ impl ExecutionCtx {
         device: Option<DeviceRef>,
     ) -> Result<(), EngineError> {
         let _hold = self.hold_gate();
-        self.settle(request, answer, Some(choice), Actor::Human, None, device)
+        self.settle(
+            request,
+            answer,
+            Some(choice),
+            Actor::Human,
+            None,
+            device.into(),
+        )
     }
 
     /// One answer per request: the first takes it, whatever comes with it.
@@ -212,7 +219,7 @@ impl ExecutionCtx {
         version: Option<VersionChoice>,
         by: Actor,
         source: Option<AnswerSource>,
-        device: Option<DeviceRef>,
+        from: AnswerOrigin,
     ) -> Result<(), EngineError> {
         let mut pending = lock(&self.pending);
         match pending.get(request).map(|p| &p.tx) {
@@ -230,7 +237,8 @@ impl ExecutionCtx {
             answer: answer.clone(),
             by: by.clone(),
             source: source.clone(),
-            device,
+            device: from.device,
+            message: from.message,
         })?;
         if let Some(Pending {
             tx: PendingTx::Human(tx),

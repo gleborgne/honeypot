@@ -14,7 +14,7 @@
 //! - After a restart, the next message resumes the harness session (its id is journaled
 //!   as `HarnessSessionId`).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -22,6 +22,7 @@ use honeypot_config::model::PermissionPolicy;
 use honeypot_config::resolve::ResolvedAgent;
 use honeypot_core::answered::DeviceRef;
 use honeypot_core::projection::AccountInUse;
+use honeypot_core::sent::sent_in_run;
 use honeypot_core::{
     Actor, ChatId, ContextUse, EventEnvelope, ExecutionEvent, HarnessKind, MessageDelivery,
     PermissionDecision, ProjectId, RequestId, SessionControls, SessionSettings, StepId,
@@ -36,7 +37,7 @@ use crate::error::EngineError;
 use crate::execution::Engine;
 use crate::execution::ctx::Services;
 use crate::mailbox::{InboxMessage, Mailbox};
-use crate::messages::{self, LiveSession, SentMessage, SessionInfo};
+use crate::messages::{self, LiveSession, Sending, SentMessage, SessionInfo};
 use crate::permissions::{self, PolicyVerdict};
 use crate::sync::lock;
 use crate::turns::{ContextMeter, wanted};
@@ -162,6 +163,8 @@ pub(crate) struct ChatCtx {
     workspace: Vec<PathBuf>,
     attachments: PathBuf,
     log: Mutex<EventLog<ExecutionEvent>>,
+    /// The ids of what the human wrote in it.
+    sent: Mutex<HashSet<String>>,
     events: broadcast::Sender<ChatEvent>,
     typing: Arc<Typing>,
     typed: broadcast::Sender<(ProjectId, ChatId)>,
@@ -187,6 +190,9 @@ impl ChatCtx {
         // Told before the next one is written, so that nobody hears them in another order.
         let mut log = lock(&self.log);
         let envelope = log.append(event)?;
+        if let Some(id) = sent_in_run(&envelope.event) {
+            lock(&self.sent).insert(id.to_owned());
+        }
         let _ = self.events.send(ChatEvent {
             project: self.spec.project.clone(),
             chat: self.spec.chat.clone(),
@@ -256,13 +262,15 @@ impl ChatCtx {
         }
     }
 
-    fn send(&self, message: UserMessage, hold: bool) -> Result<SentMessage, EngineError> {
+    fn send(&self, message: UserMessage, sending: Sending) -> Result<SentMessage, EngineError> {
         let (live, signed_out) = {
             let state = lock(&self.state);
             (state.live, state.signed_out)
         };
         messages::validate(&message, live.accepts_images)?;
-        let id = messages::new_message_id();
+        let again = (sending.id.as_ref()).is_some_and(|id| lock(&self.sent).contains(id));
+        let hold = sending.hold;
+        let id = sending.id.unwrap_or_else(messages::new_message_id);
         let attachments = messages::store_attachments(&self.attachments, &id, &message.images)?;
         let (delivery, hold) = if self.inbox.turn_runs() || signed_out {
             live.delivery(&self.inbox, hold)
@@ -287,7 +295,10 @@ impl ChatCtx {
             hold,
             tracked: false,
         };
-        self.inbox.push(sent, || self.append(event))?;
+        match again {
+            true => self.inbox.push_again(sent)?,
+            false => self.inbox.push(sent, || self.append(event))?,
+        }
         Ok(SentMessage {
             id,
             delivery,
@@ -369,20 +380,29 @@ impl Engine {
     }
 
     /// Sends a message from the human to a free chat, starting its session when it is
-    /// not running. `hold`: it waits for the end of the running turn, even when the harness
-    /// could take it at once.
+    /// not running.
     pub async fn send_chat_message(
         &self,
         spec: ChatSpec,
         message: UserMessage,
-        hold: bool,
+        sending: impl Into<Sending>,
     ) -> Result<SentMessage, EngineError> {
+        let sending = sending.into();
         let ctx = self.open_chat(spec.clone()).await?;
-        match ctx.send(message.clone(), hold) {
+        match ctx.send(message.clone(), sending.clone()) {
             // It ended just now: once more, with a new session.
-            Err(EngineError::AgentNotRunning(_)) => self.open_chat(spec).await?.send(message, hold),
+            Err(EngineError::AgentNotRunning(_)) => {
+                self.open_chat(spec).await?.send(message, sending)
+            }
             sent => sent,
         }
+    }
+
+    /// Whether the human already wrote the message `id` in a running chat. `None`: it does not
+    /// run, only its journal knows.
+    pub fn chat_has(&self, chat: &ChatId, id: &str) -> Option<bool> {
+        let ctx = self.services.chats.get(chat)?;
+        Some(lock(&ctx.sent).contains(id))
     }
 
     /// Answers a permission request of a chat.

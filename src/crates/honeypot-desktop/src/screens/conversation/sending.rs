@@ -1,6 +1,6 @@
-//! A message on its way: its words stay in the field, greyed, and the send button turns until the
-//! service has it. The field is emptied when the conversation shows the message. When it is
-//! refused, the words and the pictures are still there.
+//! The message that starts a new agent: its page waits for that agent, so the words stay in the
+//! field, greyed, until the service has them. In a conversation that is there already, a message
+//! shows at once (`leaving.rs`).
 
 use gpui_kit::*;
 
@@ -68,14 +68,6 @@ impl Composer {
         }
     }
 
-    /// The box of a message on its way, for a demo screen.
-    pub fn show_sending(&mut self, text: &str, window: &mut Window, cx: &mut Context<Shell>) {
-        let text = text.to_owned();
-        self.input
-            .update(cx, |input, cx| input.set_value(text, window, cx));
-        self.leaves(window, cx);
-    }
-
     fn leaves(&mut self, window: &Window, cx: &mut Context<Shell>) {
         self.commands.close();
         self.sending = Some(Sending {
@@ -113,29 +105,8 @@ pub(super) fn turning(button: Stateful<Div>, id: &'static str) -> Stateful<Div> 
         .child(spinner(SharedString::from(format!("{id}-sending"))))
 }
 
-/// Sends what a box holds: `message` was read from it. The field is greyed until the service answers.
-pub fn deliver<T: Send + 'static>(
-    shell: &mut Shell,
-    to: WriteTo,
-    machine: Option<MachineId>,
-    message: OutgoingMessage,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-    job: impl FnOnce(&dyn ServiceClient, OutgoingMessage) -> ClientResult<T> + Send + 'static,
-) {
-    deliver_then(
-        shell,
-        to,
-        machine,
-        message,
-        window,
-        cx,
-        job,
-        |_, _, _, _| {},
-    );
-}
-
-/// [`deliver`], then `done` with what the service answered.
+/// Sends what a box holds: `message` was read from it. The field is greyed until the service
+/// answers, then `done` has what it said.
 #[allow(clippy::too_many_arguments)]
 pub fn deliver_then<T: Send + 'static>(
     shell: &mut Shell,

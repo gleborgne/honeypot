@@ -243,14 +243,15 @@ pub fn attends(core: &Core, record: &TaskRecord) -> bool {
     !record.external_content && has_a_team(core, record) && agent_now(core).is_some()
 }
 
-/// The human wrote to the task.
+/// The human wrote to the task. `id`: the one the client chose.
 pub fn message(
     core: &Arc<Core>,
     task: &TaskId,
+    id: Option<String>,
     text: String,
     device: Option<DeviceRef>,
 ) -> Result<(), ApiError> {
-    let id = honeypot_engine::messages::new_message_id();
+    let id = id.unwrap_or_else(honeypot_engine::messages::new_message_id);
     // The clock of the journals: it is compared with the time of the questions.
     let at = Timestamp::now();
     core.append_task(

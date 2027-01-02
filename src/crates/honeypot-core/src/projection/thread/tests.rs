@@ -191,6 +191,7 @@ fn questions_stay_with_their_answer_and_permissions_leave() {
             by: Actor::Human,
             source: None,
             device: None,
+            message: Some("m-answer".into()),
         },
         ExecutionEvent::PermissionAnswered {
             request: "p1".into(),
@@ -208,6 +209,7 @@ fn questions_stay_with_their_answer_and_permissions_leave() {
     else {
         panic!("{items:?}");
     };
+    assert_eq!(answer.message.as_deref(), Some("m-answer"));
     assert_eq!(agent.as_deref(), Some("dev-2"));
     assert_eq!(options.len(), 2);
     assert_eq!(answer.by, Actor::Human);

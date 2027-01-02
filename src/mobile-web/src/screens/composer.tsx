@@ -67,8 +67,9 @@ export function Composer({ scope, label, images, send, field, sent }: {
           ref={field}
           rows={1}
           aria-label={label}
-          placeholder={`${label}…`}
-          value={text}
+          placeholder={sending ? t('write.sending') : `${label}…`}
+          // It is in the conversation already. It comes back here when it does not go.
+          value={sending ? '' : text}
           readOnly={sending}
           onChange={(event) => edit(store, { text: event.target.value })}
         />

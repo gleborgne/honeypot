@@ -7,6 +7,7 @@ use crate::board::BoardClient;
 use crate::mock::MockClient;
 
 mod reads;
+mod writes;
 
 fn wait_changed(rx: &Receiver<ServiceEvent>) {
     loop {
@@ -535,26 +536,6 @@ fn the_detail_budget_preserves_global_snapshots_and_pending_reads() {
     assert!(state.entries.contains_key(&pending));
     assert!(state.entries.contains_key(&Key::Kanban));
     assert!(!state.entries.contains_key(&Key::Log("run-0".into())));
-}
-
-#[test]
-fn a_sent_message_is_in_the_conversation_as_soon_as_the_call_returns() {
-    let cached = CachedClient::new(Arc::new(MockClient::new()));
-    let events = cached.subscribe();
-    let task = TaskId::from("t-mails");
-    let read = |cached: &CachedClient| loop {
-        match cached.thread(&task) {
-            Err(ClientError::Loading) => wait_changed(&events),
-            thread => return thread.unwrap(),
-        }
-    };
-    let before = read(&cached).entries.len();
-    let message = OutgoingMessage {
-        text: "One more thing".into(),
-        ..Default::default()
-    };
-    cached.write_to_task(&task, message, None).unwrap();
-    assert!(cached.thread(&task).unwrap().entries.len() > before);
 }
 
 #[test]

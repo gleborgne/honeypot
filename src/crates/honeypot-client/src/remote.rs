@@ -200,6 +200,7 @@ impl RemoteClient for HttpClient {
                 text: String::new(),
                 images,
                 hold: false,
+                id: None,
             })["images"]
                 .take();
         }

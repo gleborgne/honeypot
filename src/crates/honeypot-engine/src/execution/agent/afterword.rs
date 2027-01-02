@@ -19,7 +19,7 @@ use tokio::time::Instant;
 use crate::error::EngineError;
 use crate::journal::Journal;
 use crate::mailbox::Mailbox;
-use crate::messages::{self, SentMessage};
+use crate::messages::{self, Sending, SentMessage};
 use crate::sync::lock;
 use crate::tools::{AgentId, AgentStatus, Role};
 use crate::turns::Outgoing;
@@ -63,11 +63,12 @@ impl Engine {
         task: TaskSpec,
         agent: &str,
         message: UserMessage,
-        hold: bool,
+        sending: impl Into<Sending>,
     ) -> Result<SentMessage, EngineError> {
+        let sending = sending.into();
         let deadline = Instant::now() + BETWEEN_SESSIONS;
         loop {
-            match self.send_message(execution, agent, message.clone(), hold) {
+            match self.send_message(execution, agent, message.clone(), sending.clone()) {
                 Err(
                     EngineError::UnknownExecution(_)
                     | EngineError::UnknownAgent(_)
@@ -82,9 +83,10 @@ impl Engine {
                     let (project, execution) = (project.clone(), execution.clone());
                     let (folder, task) = (folder.clone(), task.clone());
                     let (agent, message) = (agent.to_owned(), message.clone());
+                    let id = sending.id.clone();
                     // It reads the journal and the folders of the run.
                     let sent = tokio::task::spawn_blocking(move || {
-                        engine.open_talk(&project, &execution, &folder, task, &agent, message)
+                        engine.open_talk(&project, &execution, &folder, task, &agent, message, id)
                     })
                     .await
                     .map_err(|e| EngineError::Invalid(e.to_string()))??;
@@ -101,13 +103,14 @@ impl Engine {
     }
 
     /// Leaves a message for an agent of an interrupted run that was at work: it reads it when
-    /// the run is resumed.
+    /// the run is resumed. `id`: see [`Sending::id`].
     pub fn leave_message(
         &self,
         execution: &ExecutionId,
         folder: &TaskLayout,
         agent: &str,
         message: &UserMessage,
+        id: Option<&str>,
     ) -> Result<Left, EngineError> {
         // Before the message is in the journal: without a folder, nobody would read it.
         self.restore_folders(execution, folder)?;
@@ -134,14 +137,16 @@ impl Engine {
         else {
             return Ok(Left::Alone);
         };
-        if saved.status == AgentStatus::WaitingMessage {
+        // Coming back, it finds again what the journal says it never read.
+        let again = id.is_some_and(|id| state.sent.contains(id));
+        if saved.status == AgentStatus::WaitingMessage && !again {
             return Ok(Left::AfterResume);
         }
         messages::validate(message, true)?;
-        let id = messages::new_message_id();
+        let id = id.map_or_else(messages::new_message_id, str::to_owned);
         let attachments =
             messages::store_attachments(&folder.run_attachments(execution), &id, &message.images)?;
-        journal.append(ExecutionEvent::HumanMessage {
+        let event = ExecutionEvent::HumanMessage {
             step: saved.step.clone(),
             agent: agent.to_owned(),
             id: id.clone(),
@@ -149,7 +154,10 @@ impl Engine {
             attachments: attachments.clone(),
             delivery: MessageDelivery::NextTurn,
             by: Actor::Human,
-        })?;
+        };
+        if !again {
+            journal.append(event)?;
+        }
         Ok(Left::ForResume(SentMessage {
             id,
             delivery: MessageDelivery::NextTurn,
@@ -172,6 +180,7 @@ impl Engine {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     /// `None`: something else happens to the agent right now, try again.
     fn open_talk(
         &self,
@@ -181,6 +190,7 @@ impl Engine {
         task: TaskSpec,
         agent: &str,
         message: UserMessage,
+        id: Option<String>,
     ) -> Result<Option<SentMessage>, EngineError> {
         let path = folder.run_events(execution);
         if !path.exists() {
@@ -226,7 +236,8 @@ impl Engine {
         drop(hold);
         let (run, session) = revive(&ctx, &agents, saved)?;
         hold_messages(&ctx, &run);
-        let sent = ctx.send_human_message(agent, message, Actor::Human, false)?;
+        let sending = Sending { hold: false, id };
+        let sent = ctx.send_human_message(agent, message, Actor::Human, sending)?;
         ctx.set_agent_status(&run.id, AgentStatus::Queued);
         let id = run.id.clone();
         let driver = Arc::clone(&ctx);

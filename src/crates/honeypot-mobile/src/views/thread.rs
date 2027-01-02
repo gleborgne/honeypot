@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use honeypot_client::board::{RunAgents, TaskThread};
 use honeypot_client::{AgentSession, LiveSession, OutgoingMessage};
 use honeypot_core::projection::ProposalResolution;
+use honeypot_core::sent::is_message_id;
 use honeypot_core::{Actor, AgentRef, TaskId};
 use honeypot_i18n::tr;
 use honeypot_view::thread::{Block, agent_title, blocks, find_agent};
@@ -260,6 +261,7 @@ pub(super) fn message(body: MessageBody) -> Answer<OutgoingMessage> {
         text: body.text,
         images,
         hold: false,
+        id: is_message_id(&body.key).then_some(body.key),
     })
 }
 

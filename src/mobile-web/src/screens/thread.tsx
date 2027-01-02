@@ -7,7 +7,7 @@ import type { ImageLink } from '../api/types/ImageLink';
 import type { ThreadBlock } from '../api/types/ThreadBlock';
 import type { ThreadView } from '../api/types/ThreadView';
 import { useWords } from '../i18n/strings';
-import { draft } from '../state/draft';
+import { draft, type Draft } from '../state/draft';
 import { agentHref, href } from '../state/router';
 import { useStore } from '../state/store';
 import type { Talk } from '../state/talk';
@@ -260,6 +260,25 @@ function useFollow(marker: string, first: string | undefined, sending: boolean, 
   return { end, head, retry };
 }
 
+/** A message that was taken and that the PC does not show yet, in milliseconds. */
+const SOON = 3000;
+
+/** The message on its way: from the tap until the PC shows it, never twice and never nowhere. */
+function useLeaving({ sending, text, error }: Draft, blocks: ThreadBlock[]): string | null {
+  const [gone, setGone] = useState<{ text: string; before: number } | null>(null);
+  const said = (text: string) => blocks.filter((block) => block.type === 'mine' && block.text.trim() === text).length;
+  const words = text.trim();
+  if (sending && gone?.text !== words) setGone({ text: words, before: said(words) });
+  const over = gone !== null && !sending && (error !== null || said(gone.text) > gone.before);
+  if (over) setGone(null);
+  useEffect(() => {
+    if (sending || gone === null) return;
+    const timer = setTimeout(() => setGone(null), SOON);
+    return () => clearTimeout(timer);
+  }, [sending, gone]);
+  return gone !== null && !over && said(gone.text) <= gone.before ? gone.text : null;
+}
+
 export function Thread({ thread, older, olderFailed = false, scope, task, chat = null, here = null, write = null, answer, answering = false, children }: {
   thread: ThreadView;
   /** Brings the messages before these ones, when the reader comes near the first. */
@@ -283,6 +302,7 @@ export function Thread({ thread, older, olderFailed = false, scope, task, chat =
   const [menu, setMenu] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const talk = chat !== null ? { chat } : task !== null && here ? { task, place: here } : null;
+  const leaving = useLeaving(current, thread.blocks);
   const last = thread.blocks.at(-1);
   const { end, head, retry } = useFollow(
     `${thread.cut}:${thread.blocks.length}:${last?.id}:${thread.busy}`,
@@ -301,15 +321,15 @@ export function Thread({ thread, older, olderFailed = false, scope, task, chat =
           </p>
         )
       ) : <p className="event">{t('thread.older')}</p>)}
-      {thread.blocks.length === 0 && !current.sending ? <p className="event">{t('thread.empty')}</p> : null}
+      {thread.blocks.length === 0 && leaving === null ? <p className="event">{t('thread.empty')}</p> : null}
       {thread.blocks.map((block) => (
         <Shown key={block.id} block={block} task={task} here={here} talk={talk} onEdit={setEditing} last={block === last} answer={answer} busy={answering} onMenu={task === null ? null : setMenu} />
       ))}
-      {current.sending ? (
+      {leaving !== null ? (
         <div className="msg mine" role="status">
           <span className="stamp">{t('write.sending')}</span>
           <div className="bubble">
-            <p className="plain">{current.text}</p>
+            <p className="plain">{leaving}</p>
           </div>
         </div>
       ) : null}

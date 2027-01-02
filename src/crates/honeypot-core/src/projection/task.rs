@@ -58,6 +58,9 @@ pub struct TaskState {
     /// What the human answered to the team offered from a plan, by document.
     #[serde(default)]
     pub team_answers: BTreeMap<String, TeamAnswer>,
+    /// The ids of what the human wrote to the task: see [`crate::sent`].
+    #[serde(default)]
+    pub sent: BTreeSet<String>,
 }
 
 /// The last answer to an offer of several agents. A newer version of the plan is offered again.
@@ -336,8 +339,8 @@ impl Projection for TaskState {
     /// Version 14: the promise of a point whose mark changed, a point the human judged belongs to
     /// no agent, and a question whose answer was taken back may be asked otherwise.
     /// Version 15: the tasks the human put aside.
-    /// Version 17: what the documents ask the human to try.
-    const STATE_VERSION: u32 = 17;
+    /// Version 17: what the documents ask the human to try. Version 18: what the human wrote.
+    const STATE_VERSION: u32 = 18;
 
     fn apply(&mut self, envelope: &EventEnvelope<TaskEvent>) {
         let ts = envelope.ts;
@@ -587,6 +590,7 @@ impl Projection for TaskState {
                 text,
                 to_sort,
             } => {
+                self.sent.insert(id.clone());
                 if *by == crate::document::Actor::Human {
                     self.wake();
                 }

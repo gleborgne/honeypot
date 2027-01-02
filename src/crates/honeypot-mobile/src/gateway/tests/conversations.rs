@@ -48,6 +48,7 @@ fn held(text: &str) -> OutgoingMessage {
         text: text.into(),
         images: Vec::new(),
         hold: true,
+        id: None,
     }
 }
 

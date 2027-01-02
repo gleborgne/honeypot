@@ -7,7 +7,8 @@ impl EventPayload for ExecutionEvent {
     /// `allow_always_agent`) instead of the bare `allow_always` of version 1.
     /// Version 3: the code of the points (`point_marked`).
     /// Version 4: a progress step can carry its result and a plan can be finished or reset.
-    const SCHEMA_VERSION: u32 = 4;
+    /// Version 5: an answer keeps the id of the message that gave it.
+    const SCHEMA_VERSION: u32 = 5;
 
     fn upgrade(from: u32, mut raw: serde_json::Value) -> Result<serde_json::Value, UpgradeError> {
         match from {
@@ -34,7 +35,7 @@ impl EventPayload for ExecutionEvent {
                 }
                 Ok(raw)
             }
-            Self::SCHEMA_VERSION => Ok(raw),
+            4 | Self::SCHEMA_VERSION => Ok(raw),
             _ => Err(UpgradeError::Unsupported {
                 found: from,
                 current: Self::SCHEMA_VERSION,

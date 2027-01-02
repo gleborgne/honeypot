@@ -1,7 +1,7 @@
 // What is being written, kept in memory per conversation. A send that fails keeps the text. After a
-// lost answer, trying again reuses the same key, so the PC does the thing once — as long as it has
-// not restarted, which forgets the keys, and as long as the pairing is the same one. Otherwise the
-// person is told to check, and what they send next is new.
+// lost answer, trying again reuses the same key, so the PC does the thing once, as long as the
+// pairing is the same one. A message keeps its key in the journal of the PC; for the rest, a PC that
+// restarted forgot the keys. Otherwise the person is told to check, and what they send next is new.
 
 import { Cancelled } from '../api/answer';
 import { ApiError, pairingId, Unreachable } from '../api/http';

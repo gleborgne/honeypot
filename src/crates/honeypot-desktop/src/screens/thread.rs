@@ -12,6 +12,7 @@ use honeypot_core::{AgentRef, TaskId};
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::agent_review;
+use crate::screens::conversation::{self, WriteTo};
 use crate::screens::pickers::Menu;
 use crate::screens::points;
 use crate::screens::side_edge;
@@ -546,15 +547,15 @@ fn control_demo(
                     text: text.into(),
                     images: Vec::new(),
                     hold: true,
+                    id: None,
                 };
                 let _ = client.write_to_task(&task, message, Some(agent.clone()));
             }
         }
         "thread-agent-sending" => {
             state::message_box(shell, tab, window, cx);
-            if let Some(composer) = shell.thread.composer(&task, tab) {
-                composer.show_sending("Ajoute aussi un test pour les intervenants.", window, cx);
-            }
+            let to = WriteTo::Task(task, tab.clone());
+            conversation::show_going(shell, to, "Ajoute aussi un test pour les intervenants.");
         }
         "thread-agent-sign-in" => {
             let _ = client.start_sign_in("claude");

@@ -186,6 +186,9 @@ pub fn message_body(message: &OutgoingMessage) -> Value {
     if message.hold {
         body["hold"] = json!(true);
     }
+    if let Some(id) = &message.id {
+        body["id"] = json!(id);
+    }
     body
 }
 

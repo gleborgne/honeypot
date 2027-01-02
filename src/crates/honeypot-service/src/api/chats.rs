@@ -20,10 +20,12 @@ use honeypot_core::{
     ProjectId, RequestId,
 };
 use honeypot_engine::chat::{CHAT_AGENT, ChatSpec, default_chat_agent};
-use honeypot_engine::messages::{SentMessage, SessionInfo};
+use honeypot_engine::messages::{Sending, SentMessage, SessionInfo};
+use honeypot_harness::UserMessage;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use super::receipts::{Before, once};
 use super::sessions::{Conversation, MessageBody, Recorded, attachment_response, being_written};
 use super::{ApiJson, answered, project_conversation, project_id};
 use crate::AppState;
@@ -387,14 +389,31 @@ pub async fn send(
     Path(chat): Path<String>,
     ApiJson(body): ApiJson<MessageBody>,
 ) -> ApiResult<(StatusCode, Json<SentMessage>)> {
-    let core = &state.core;
-    let spec = chat_spec(core, &ChatId::from(chat))?;
-    let hold = body.hold;
-    let sent = core
-        .engine
-        .send_chat_message(spec, body.into(), hold)
-        .await?;
-    Ok((StatusCode::CREATED, Json(sent)))
+    let core = Arc::clone(&state.core);
+    let key = body.id.clone();
+    let sent = once(&state.core, key, |id| async move {
+        let spec = chat_spec(&core, &ChatId::from(chat))?;
+        let sending = Sending {
+            hold: body.hold,
+            id,
+        };
+        let message: UserMessage = body.into();
+        if let Some(id) = &sending.id
+            && let Some(before) = Before::of_chat(&core, &spec.project, &spec.chat, id)?
+        {
+            before.check(None, &message)?;
+            if !before.unread {
+                return Ok(SentMessage {
+                    id: id.clone(),
+                    delivery: before.delivery,
+                    attachments: before.attachments,
+                });
+            }
+        }
+        let sent = core.engine.send_chat_message(spec, message, sending).await;
+        Ok(sent?)
+    });
+    Ok((StatusCode::CREATED, Json(sent.await?)))
 }
 
 /// At service start: the chats that waited for a sign-in wait for it again, or go on if it

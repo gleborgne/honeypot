@@ -12,11 +12,13 @@ use honeypot_core::projection::requests::{RunRequests, TaskRequests, task_reques
 use honeypot_core::projection::{
     PendingKind, TaskRecord, ThreadEntry, ThreadItem, run_thread, task_thread,
 };
+use honeypot_core::sent::pictures_ahead;
 use honeypot_core::{
     AgentRef, Attachment, ExecutionId, HumanAnswer, HumanRequestKind, MessageDelivery, RequestId,
     TaskEvent, TaskId,
 };
 use honeypot_engine::ReviewWords;
+use honeypot_engine::messages::{AnswerOrigin, Sending};
 use honeypot_engine::tools::AgentInfo;
 use honeypot_harness::UserMessage;
 use jiff::Timestamp;
@@ -26,6 +28,7 @@ use tokio::sync::Semaphore;
 use super::afterword::{last_in_charge, write_to};
 use super::control::{AgentsView, project_agents};
 use super::documents::discussed;
+use super::receipts::{Before, once};
 use super::sessions::MessageBody;
 use super::tasks::unknown_task;
 use super::{ApiJson, ApiQuery, task_id};
@@ -313,26 +316,48 @@ pub async fn write(
     Path(task): Path<String>,
     ApiJson(body): ApiJson<WriteBody>,
 ) -> ApiResult<(StatusCode, Json<Written>)> {
-    let core = &state.core;
-    let task = task_id(task);
+    let core = Arc::clone(&state.core);
+    let key = body.message.id.clone();
+    let written = once(&state.core, key, |id| async move {
+        write_once(&core, task_id(task), body, id).await
+    });
+    Ok((StatusCode::CREATED, Json(written.await?)))
+}
+
+async fn write_once(
+    core: &Arc<Core>,
+    task: TaskId,
+    body: WriteBody,
+    id: Option<String>,
+) -> ApiResult<Written> {
     let board = core.board();
     let record = board.tasks.get(&task).ok_or_else(|| unknown_task(&task))?;
-    let hold = body.message.hold;
+    let sending = Sending {
+        hold: body.message.hold,
+        id,
+    };
     let message: UserMessage = body.message.into();
+    let before = match &sending.id {
+        Some(id) => Before::of_task(core, &task, record, id)?,
+        None => None,
+    };
+    if let Some(before) = before {
+        before.check(body.to.as_ref(), &message)?;
+        return again(core, before, message, sending, body.device).await;
+    }
     // The concierge only reads text.
     if body.to.is_none()
         && message.images.is_empty()
         && !message.text.trim().is_empty()
         && task_concierge::attends(core, record)
     {
-        task_concierge::message(core, &task, message.text, body.device)?;
-        let written = Written {
+        task_concierge::message(core, &task, sending.id, message.text, body.device)?;
+        return Ok(Written {
             to: None,
             answered: None,
             delivery: MessageDelivery::Immediate,
             attachments: Vec::new(),
-        };
-        return Ok((StatusCode::CREATED, Json(written)));
+        });
     }
     let to = match body.to {
         Some(to) => {
@@ -345,8 +370,31 @@ pub async fn write(
                 ApiError::conflict("nobody_to_write_to", "no agent worked on the task")
             })?,
     };
-    let written = deliver(core, to, message, hold, body.device).await?;
-    Ok((StatusCode::CREATED, Json(written)))
+    deliver(core, to, message, sending, body.device).await
+}
+
+/// The same message once more: what was done is not done again, what was not is.
+async fn again(
+    core: &Core,
+    before: Before,
+    mut message: UserMessage,
+    sending: Sending,
+    device: Option<DeviceRef>,
+) -> ApiResult<Written> {
+    if let (true, Some(to)) = (before.only_pictures, &before.to) {
+        message.images.clear();
+        let mut written = deliver(core, to.clone(), message, sending, device).await?;
+        written.delivery = before.delivery;
+        written.attachments = before.attachments;
+        return Ok(written);
+    }
+    before.finish(core, &message, &sending).await?;
+    Ok(Written {
+        to: before.to,
+        answered: before.answered,
+        delivery: before.delivery,
+        attachments: before.attachments,
+    })
 }
 
 fn belongs(record: &TaskRecord, task: &TaskId, agent: &AgentRef) -> ApiResult<()> {
@@ -410,17 +458,17 @@ fn half_sent(refusal: &ApiError) -> ApiError {
     )
 }
 
-/// Answers the question of an agent; the journal says from which phone.
+/// Answers the question of an agent; the journal says from where.
 fn reply(
     core: &Core,
     to: &AgentRef,
     request: &RequestId,
     text: String,
-    device: Option<DeviceRef>,
+    from: impl Into<AnswerOrigin>,
 ) -> ApiResult<()> {
     let (answer, words) = (HumanAnswer::Reply { text }, ReviewWords::default());
     core.engine
-        .answer_gate_from(&to.execution, request, answer, words, device)?;
+        .answer_gate_from(&to.execution, request, answer, words, from)?;
     Ok(())
 }
 
@@ -430,12 +478,12 @@ async fn deliver(
     core: &Core,
     to: AgentRef,
     message: UserMessage,
-    hold: bool,
+    sending: Sending,
     device: Option<DeviceRef>,
 ) -> ApiResult<Written> {
     let question = open_question(core, &to, None).filter(|_| !message.text.trim().is_empty());
     let Some(request) = question else {
-        let sent = write_to(core, &to.execution, &to.agent, message, hold).await?;
+        let sent = write_to(core, &to.execution, &to.agent, message, sending).await?;
         discussed(core, &to, &sent.id);
         return Ok(Written {
             to: Some(to),
@@ -457,14 +505,30 @@ async fn deliver(
             text: String::new(),
             images: message.images,
         };
+        let ahead_of_it = Sending {
+            hold: false,
+            id: sending.id.as_deref().map(pictures_ahead),
+        };
         let sent = core
             .engine
-            .send_message(&to.execution, &to.agent, images, false)?;
+            .send_message(&to.execution, &to.agent, images, ahead_of_it)?;
         written.delivery = sent.delivery;
         written.attachments = sent.attachments;
     }
-    match reply(core, &to, &request, message.text, device) {
+    let from = AnswerOrigin {
+        device,
+        message: sending.id.clone(),
+    };
+    match reply(core, &to, &request, message.text.clone(), from) {
         Ok(()) => Ok(written),
+        // Answered meanwhile: with an id, the words follow their pictures as a message.
+        Err(refusal) if ahead && sending.id.is_some() => {
+            let text = UserMessage::text(message.text);
+            let sent = write_to(core, &to.execution, &to.agent, text, sending).await;
+            sent.map_err(|_| half_sent(&refusal))?;
+            written.answered = None;
+            Ok(written)
+        }
         Err(refusal) if ahead => Err(half_sent(&refusal)),
         Err(refusal) => Err(refusal),
     }

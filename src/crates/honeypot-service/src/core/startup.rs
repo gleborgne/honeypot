@@ -131,6 +131,7 @@ impl Core {
             kept: Default::default(),
             online: Default::default(),
             issued: Default::default(),
+            turns: Default::default(),
             update: Default::default(),
         };
 

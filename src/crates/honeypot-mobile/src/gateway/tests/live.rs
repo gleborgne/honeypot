@@ -183,6 +183,7 @@ async fn a_revoked_phone_loses_its_live_connection_at_once() {
     open.site.gateway.revoke(&id).expect("written");
     let chat = "chat-quotas".into();
     let words = honeypot_client::OutgoingMessage {
+        id: None,
         text: "not for this phone".into(),
         images: Vec::new(),
         hold: false,

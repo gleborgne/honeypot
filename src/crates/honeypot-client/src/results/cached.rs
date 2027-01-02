@@ -3,6 +3,7 @@
 use super::*;
 use crate::ServiceClient;
 use crate::cache::{CachedClient, Key, Value};
+use honeypot_api::changes::{Change, Topic};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum ResultsKey {
@@ -65,7 +66,9 @@ impl CachedClient {
     /// The remarks are read again before it answers: the screen never shows those of before.
     fn wrote_remarks<T>(&self, task: &TaskId, result: ClientResult<T>) -> ClientResult<T> {
         let key = Key::Results(ResultsKey::Remarks(task.clone()));
-        self.wrote_message(result, |_| vec![key])
+        // Sent, they are a message to an agent of any run of the task.
+        let change = Change::of(&[Topic::Talk, Topic::Work, Topic::Private]);
+        self.wrote_shown(result, change, key)
     }
 }
 
@@ -107,7 +110,11 @@ impl ResultsClient for CachedClient {
     }
 
     fn mark_read(&self, task: &TaskId, name: &str, version: u32) -> ClientResult<()> {
-        self.wrote(self.inner().mark_read(task, name, version))
+        self.wrote_task(
+            task,
+            &[Topic::Read],
+            self.inner().mark_read(task, name, version),
+        )
     }
 
     fn task_questions(&self, task: &TaskId) -> ClientResult<Vec<TaskQuestion>> {
@@ -151,7 +158,11 @@ impl ResultsClient for CachedClient {
     }
 
     fn delete_private_note(&self, task: &TaskId, note: &str) -> ClientResult<()> {
-        self.wrote(self.inner().delete_private_note(task, note))
+        self.wrote_task(
+            task,
+            &[Topic::Private],
+            self.inner().delete_private_note(task, note),
+        )
     }
 
     fn remarks(&self, task: &TaskId) -> ClientResult<Vec<Remark>> {

@@ -10,8 +10,7 @@ const SHORT_WINDOW: f32 = 720.;
 pub struct Moment {
     /// Height of the window content, in logical pixels.
     pub window_height: f32,
-    /// Something in it must stay in view: text, a picture, an open menu, an error to read. A
-    /// message being sent counts too: its words stay in the box until the service has them.
+    /// Something in it must stay in view: text, a picture, an open menu, an error to read.
     pub holds: bool,
     /// The field or one of the buttons of the box has the keyboard.
     pub focused: bool,

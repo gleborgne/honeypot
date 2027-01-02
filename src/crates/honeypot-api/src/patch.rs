@@ -328,7 +328,7 @@ mod tests {
     fn any(seed: &mut u64, depth: u32) -> Value {
         match next(seed) % if depth == 0 { 4 } else { 7 } {
             0 => Value::Null,
-            1 => json!(next(seed) % 2 == 0),
+            1 => json!(next(seed).is_multiple_of(2)),
             2 => json!(next(seed) % 5),
             3 => json!(word(seed)),
             4 | 5 => (0..next(seed) % 6).map(|_| any(seed, depth - 1)).collect(),
@@ -361,7 +361,7 @@ mod tests {
             Value::Object(fields) => {
                 let mut fields = fields.clone();
                 for (_, field) in fields.iter_mut() {
-                    if next(seed) % 3 == 0 {
+                    if next(seed).is_multiple_of(3) {
                         *field = altered(field, seed);
                     }
                 }
