@@ -93,6 +93,7 @@ impl Player<'_> {
             ctx.put_mail_back(id, mail);
             return;
         }
+        self.probe.added(&sent);
         self.asked.push(sent);
         ctx.handed_over(&mail);
     }
@@ -149,6 +150,7 @@ impl Player<'_> {
             tracing::debug!(agent = %run.id, error = %e, "cannot ask for news");
             return Ok(());
         }
+        self.probe.added(&sent);
         self.asked.push(sent);
         ctx.append(ExecutionEvent::AgentReminded {
             step: run.step.clone(),

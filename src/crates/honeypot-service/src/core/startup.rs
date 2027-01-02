@@ -11,6 +11,7 @@ use honeypot_core::{GlobalState, ProjectId, ProjectState, TaskBoard, TaskId, Tas
 use honeypot_engine::{Engine, EngineConfig, GitHost, HarnessRegistry};
 use honeypot_harness::account::HarnessAccount;
 use honeypot_store::{DataLayout, StallAlertSettings, StoreError, TaskLayout, VisitStore};
+use honeypot_trace::Tracer;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -41,6 +42,7 @@ pub struct Outside {
     pub harnesses: HarnessRegistry,
     pub git_host: Arc<dyn GitHost>,
     pub tickets: Arc<dyn honeypot_workspace::tickets::TicketReader>,
+    pub tracer: Tracer,
 }
 
 impl Core {
@@ -81,7 +83,8 @@ impl Core {
         let engine = Engine::try_new(
             EngineConfig::new(layout.clone(), outside.harnesses)
                 .with_mcp(mcp_addr)
-                .with_git_host(Arc::clone(&outside.git_host)),
+                .with_git_host(Arc::clone(&outside.git_host))
+                .with_tracer(outside.tracer.clone()),
         )
         .context("starting the engine and its MCP server")?;
         let concierge =
@@ -97,6 +100,7 @@ impl Core {
             engine,
             git_host: outside.git_host,
             tickets: outside.tickets,
+            tracer: outside.tracer,
             policy,
             catalog: RwLock::new(Arc::new(catalog)),
             global: Mutex::new(global),

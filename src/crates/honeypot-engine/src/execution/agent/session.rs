@@ -4,9 +4,11 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 use honeypot_core::{Actor, AgentOutOfCredit, ExecutionEvent, HumanAnswer, MessageDelivery};
 use honeypot_harness::{Harness, LiveSettings, MidTurn, SessionSpec};
+use honeypot_trace::{Cause, SessionStart};
 
 use crate::accounts::Working;
 use crate::error::EngineError;
@@ -28,7 +30,7 @@ use super::idle::{called, nap, next_turn};
 use super::opening::{Next, Opening, after_restart, resume_prompt};
 use super::setup::{mcp_session, remove_session_dir, session_dir, skill_sources};
 use super::turn::{Turn, play_turn};
-use super::{AgentRun, Attempt, Exhausted, effort_name, role_name, suggestion};
+use super::{AgentRun, Attempt, Exhausted, effort_name, role_name, suggestion, traced};
 
 /// While no process runs, human messages wait for the next session.
 pub(super) fn hold_messages(ctx: &ExecutionCtx, run: &AgentRun) {
@@ -56,6 +58,11 @@ pub(super) async fn attempt(
     inbox: &Mailbox,
     start: Start,
 ) -> Result<Attempt, EngineError> {
+    run.trace.because(match start {
+        Start::Fresh => Cause::Start,
+        Start::Again(_) => Cause::Restart,
+        Start::GoOn(_) => Cause::Account,
+    });
     let first = match start {
         Start::Again(restart) => after_restart(run, restart, inbox),
         Start::GoOn(opening) => Next::Open(opening),
@@ -112,6 +119,7 @@ async fn opening_of(
                 .wait(WaitReason::Human, ctx.then_held(answers_of(waiting)))
                 .await
                 .map_err(Attempt::Failed)?;
+            run.trace.answered(&answers);
             Ok(Opening {
                 resume: Some(session),
                 outgoing: Outgoing::text(format!("{note}\n{}", resume_prompt(&answers)))
@@ -320,9 +328,18 @@ async fn play_session(
     let resume = opening.resume.clone();
     let moved = account.switched && resume.is_some();
     let spec = spec_of(ctx, run, &settings, resume, moved, mcp_config, env);
+    let start = traced::session(ctx, run, &spec, handover);
+    let began = Instant::now();
     let mut session = match harness.start(spec).await {
         Ok(session) => session,
         Err(e) => {
+            if let Some(start) = start {
+                let start = SessionStart {
+                    failed: true,
+                    ..start
+                };
+                traced::started(ctx, run, start, began.elapsed());
+            }
             // It took nothing: another session may.
             ctx.inbox_of(&run.id).put_back(opening.outgoing.humans);
             return Ok(Turn::End(Attempt::Failed(format!(
@@ -330,6 +347,9 @@ async fn play_session(
             ))));
         }
     };
+    if let Some(start) = start {
+        traced::started(ctx, run, start, began.elapsed());
+    }
     ctx.with_agent(&run.id, |e| {
         e.live = Some(LiveSession {
             mid_turn: session.mid_turn(),
@@ -397,7 +417,11 @@ pub(super) async fn play_sessions(
             Err(attempt) => return Ok(attempt),
         };
         ctx.set_agent_status(&run.id, AgentStatus::Queued);
+        let queued = Instant::now();
         let (account, permit) = slot_for(ctx, run).await?;
+        if ctx.services.tracer.is_on() {
+            *lock(&run.trace.queued) = queued.elapsed();
+        }
         run.slot.set(permit).await;
         ctx.set_agent_status(&run.id, AgentStatus::Running);
         // Written while it waited for its slot.
@@ -457,6 +481,7 @@ pub(super) async fn play_sessions(
                     return Ok(Attempt::Failed(format!("{kind} is signed out")));
                 }
                 let outgoing = signed_out(ctx, run, inbox, &account, sign_ins, unanswered).await?;
+                run.trace.because(Cause::Account);
                 Next::Open(Opening {
                     resume: session,
                     outgoing,
@@ -481,6 +506,7 @@ pub(super) async fn play_sessions(
                         humans,
                     })));
                 }
+                run.trace.because(Cause::Account);
                 Next::Open(opening)
             }
             Turn::Parked {
@@ -493,11 +519,15 @@ pub(super) async fn play_sessions(
                 drop(previous);
                 tracing::info!(agent = %run.id, "agent parked until the user answers");
                 match answers_of(parked).await {
-                    Ok(answers) => Next::Open(Opening {
-                        resume: Some(session),
-                        outgoing: Outgoing::text(resume_prompt(&answers)).with(inbox.take_next()),
-                        last_message,
-                    }),
+                    Ok(answers) => {
+                        run.trace.answered(&answers);
+                        Next::Open(Opening {
+                            resume: Some(session),
+                            outgoing: Outgoing::text(resume_prompt(&answers))
+                                .with(inbox.take_next()),
+                            last_message,
+                        })
+                    }
                     Err(reason) => return Ok(Attempt::Failed(reason)),
                 }
             }

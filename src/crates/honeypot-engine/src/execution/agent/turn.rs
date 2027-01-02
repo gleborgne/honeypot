@@ -8,6 +8,7 @@ use honeypot_core::{
     BackgroundCommandChanged, ExecutionEvent, HumanAnswer, MessageDelivery, PermissionDecision,
 };
 use honeypot_harness::{HarnessEvent, HarnessSession, LiveSettings, MidTurn, TokenUsage};
+use honeypot_trace::TurnEnd;
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 
@@ -27,6 +28,7 @@ use super::idle::{Sleep, called, next_turn, sleep_until_news};
 use super::opening::Opening;
 use super::reminders::LateMail;
 use super::silence::Silence;
+use super::traced::Probe;
 use super::{AgentRun, Attempt};
 
 /// A harness that does not stop its turn within this time is stopped with it; its session is
@@ -159,6 +161,8 @@ pub(super) struct Player<'a> {
     /// Until when a held reminder waits for a call of a HoneyPot tool.
     pub(super) held_until: Option<Instant>,
     pub(super) late_mail: Option<LateMail>,
+    /// What the turn costs, for the performance traces.
+    pub(super) probe: Probe<'a>,
 }
 
 pub(super) async fn play_turn(
@@ -189,6 +193,7 @@ pub(super) async fn play_turn(
         silence: Silence::new(Instant::now()),
         held_until: None,
         late_mail: None,
+        probe: Probe::new(ctx, run),
     };
     player.apply_access();
     // The harness can send its list again once this session starts.
@@ -207,6 +212,7 @@ pub(super) async fn play_turn(
             break turn;
         }
     };
+    player.probe.left(&turn);
     player.drop_reminder();
     player.inbox.end_turn();
     player.flush_context()?;
@@ -215,6 +221,7 @@ pub(super) async fn play_turn(
 
 impl Player<'_> {
     fn start_request(&mut self, outgoing: &Outgoing) -> Result<(), EngineError> {
+        self.probe.begin(outgoing, self.applied.model.as_deref());
         if let Some(message) = outgoing.humans.last()
             && self.ctx.start_agent_request(&self.run.id, &message.id)?
         {
@@ -383,6 +390,7 @@ impl Player<'_> {
                 Ok(()) => return self.begin(next).map(|()| None),
                 Err(e) => {
                     tracing::debug!(agent = %self.run.id, error = %e, "the process is gone");
+                    self.probe.not_begun();
                     if self.session_id.is_none() {
                         self.asked.push(next);
                         return Ok(Some(self.failed(format!("cannot start another turn: {e}"))));
@@ -404,6 +412,7 @@ impl Player<'_> {
 
     /// The turn ended because the human wanted it. `alive`: the process can go on.
     async fn stopped(&mut self, unread: usize, alive: bool) -> Result<Option<Turn>, EngineError> {
+        self.probe.end(TurnEnd::Stopped);
         self.stopping = None;
         self.drop_reminder();
         self.inbox.end_turn();
@@ -498,6 +507,7 @@ impl Player<'_> {
     }
 
     async fn on_event(&mut self, event: HarnessEvent) -> Result<Option<Turn>, EngineError> {
+        self.probe.event(&event);
         let (ctx, run) = (self.ctx, self.run);
         let agent = run.id.to_string();
         if matches!(
@@ -738,6 +748,7 @@ impl Player<'_> {
         if self.inbox.end_turn() || self.stopping.is_some() {
             return self.stopped(0, true).await;
         }
+        self.probe.end(TurnEnd::Completed);
         let (ctx, run) = (self.ctx, self.run);
         self.drop_reminder();
         self.asked.clear();

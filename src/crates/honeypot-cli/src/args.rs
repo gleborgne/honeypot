@@ -74,7 +74,13 @@ pub(super) enum Command {
         /// Dev option: also register the fake harness, with an optional YAML scenario.
         #[arg(long, env = "HONEYPOT_FAKE_HARNESS", num_args = 0..=1, default_missing_value = "")]
         fake: Option<String>,
+        /// Write the performance traces (default: only a debug build does).
+        #[arg(long, env = "HONEYPOT_TRACES", value_name = "ON", num_args = 0..=1,
+            default_missing_value = "true", value_parser = clap::builder::BoolishValueParser::new())]
+        traces: Option<bool>,
     },
+    /// Sums up the performance traces: time, tokens, upkeep of the summaries.
+    Traces(TracesArgs),
     /// Shows the state of the service.
     Status,
     /// Lists the projects, or adds / removes one.
@@ -167,6 +173,22 @@ pub(super) enum TaskAction {
         #[arg(long)]
         project: Option<String>,
     },
+}
+
+#[derive(Debug, Args)]
+pub(super) struct TracesArgs {
+    /// Only this task (a part of its identifier). Git and the API belong to no task.
+    #[arg(long)]
+    pub(super) task: Option<String>,
+    /// How many days back.
+    #[arg(long, default_value_t = 1)]
+    pub(super) days: u16,
+    /// Show what happened in order, instead of the sums.
+    #[arg(long, conflicts_with = "json")]
+    pub(super) timeline: bool,
+    /// Print the lines as they are, one JSON object each.
+    #[arg(long)]
+    pub(super) json: bool,
 }
 
 #[derive(Debug, Args)]

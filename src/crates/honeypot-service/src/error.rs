@@ -59,6 +59,14 @@ impl ApiError {
     }
 }
 
+impl ApiError {
+    /// Why, in one word: the `reason` field when there is one, else the code.
+    pub fn reason(&self) -> &str {
+        let reason = self.extra.get("reason").and_then(|r| r.as_str());
+        reason.unwrap_or(self.code)
+    }
+}
+
 impl std::fmt::Display for ApiError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}: {}", self.code, self.message)
