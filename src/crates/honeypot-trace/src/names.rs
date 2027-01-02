@@ -69,6 +69,12 @@ fn is_model(name: &str) -> bool {
         Some((vendor, model)) => (Some(vendor), model),
         None => (None, name),
     };
+    let host = model.split(':').next().unwrap_or(model);
+    let digits = |text: &str| text.chars().all(|c| c.is_ascii_digit());
+    // `localhost:8080`, `10.0.0.1`.
+    if model.split(':').skip(1).any(digits) || host.split('.').all(digits) {
+        return false;
+    }
     let mut after_dots = model.split('.').skip(1);
     vendor.is_none_or(is_word)
         && model.starts_with(|c: char| c.is_ascii_alphanumeric())
@@ -111,11 +117,21 @@ mod tests {
 
     #[test]
     fn the_names_of_models_are_told_from_addresses_and_paths() {
-        for good in ["opus", "claude-opus-5-6[1m]", "openai/gpt-6.3", "a/b:free"] {
+        for good in [
+            "opus",
+            "claude-opus-5-6[1m]",
+            "openai/gpt-6.3",
+            "llama3.1:8b",
+            "a/b:free",
+        ] {
             assert!(is_model(good), "{good}");
         }
         for bad in [
             "127.0.0.1:8080/model",
+            "127.0.0.1:8080",
+            "localhost:8080",
+            "10.0.0.1",
+            "10.0.0.1:x",
             "models/private/file.gguf",
             "models/file.gguf",
             "http://h/m",
