@@ -112,6 +112,9 @@ pub enum What {
         /// Nobody answered: it was taken back.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         withdrawn: bool,
+        /// The concierge answered for the human.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        concierge: bool,
     },
     /// The process of an agent started, or could not. `ms`: what the start took.
     Session(SessionStart),

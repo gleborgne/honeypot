@@ -104,9 +104,11 @@ pub(crate) struct Trace {
     error: Mutex<Option<String>>,
     /// Its last message before a talk.
     report: Mutex<Option<String>>,
-    /// Why its next turn starts, for the performance traces.
+    /// The performance traces are on: what follows is for them alone.
+    traced: bool,
+    /// Why its next turn starts.
     causes: Mutex<BTreeSet<Cause>>,
-    /// How long what its parent asked for is, in bytes.
+    /// How long what its parent asked for, or the human of the previous attempt, is, in bytes.
     asked_bytes: usize,
     /// How long it waited for the slot of its next session.
     queued: Mutex<Duration>,
@@ -115,19 +117,25 @@ pub(crate) struct Trace {
 }
 
 impl Trace {
-    pub fn asked(asked_bytes: usize) -> Self {
+    pub fn asked(ctx: &ExecutionCtx, asked_bytes: usize) -> Self {
         Self {
+            traced: ctx.services.tracer.is_on(),
             asked_bytes,
             ..Self::default()
         }
     }
 
     fn because(&self, cause: Cause) {
-        lock(&self.causes).insert(cause);
+        if self.traced {
+            lock(&self.causes).insert(cause);
+        }
     }
 
     /// Its next turn starts with them.
     fn answered(&self, answers: &[(String, HumanAnswer)]) {
+        if !self.traced {
+            return;
+        }
         self.because(Cause::Answer);
         let bytes: usize = answers.iter().map(|(_, a)| answer_text(a).len()).sum();
         *lock(&self.answered) += bytes;

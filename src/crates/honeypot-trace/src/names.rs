@@ -62,14 +62,20 @@ fn is_word(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
-/// `vendor/model:tag[1m]`, never an address nor a path of a disk.
+/// `model-1.5:tag[1m]`, or `vendor/model`. Never an address nor a path: no port, no folder, no
+/// extension of a file.
 fn is_model(name: &str) -> bool {
-    name.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && !name.contains(":/")
-        && name.matches('/').count() <= 2
-        && name
+    let (vendor, model) = match name.split_once('/') {
+        Some((vendor, model)) => (Some(vendor), model),
+        None => (None, name),
+    };
+    let mut after_dots = model.split('.').skip(1);
+    vendor.is_none_or(is_word)
+        && model.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && model
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_-.:/[]".contains(c))
+            .all(|c| c.is_ascii_alphanumeric() || "_-.:[]".contains(c))
+        && after_dots.all(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
 }
 
 /// Chosen by the person, as the name of an agent or of a step.
@@ -109,6 +115,9 @@ mod tests {
             assert!(is_model(good), "{good}");
         }
         for bad in [
+            "127.0.0.1:8080/model",
+            "models/private/file.gguf",
+            "models/file.gguf",
             "http://h/m",
             "C:/me/m.gguf",
             "/home/me/m",

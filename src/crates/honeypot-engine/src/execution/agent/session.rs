@@ -419,7 +419,9 @@ pub(super) async fn play_sessions(
         ctx.set_agent_status(&run.id, AgentStatus::Queued);
         let queued = Instant::now();
         let (account, permit) = slot_for(ctx, run).await?;
-        *lock(&run.trace.queued) = queued.elapsed();
+        if ctx.services.tracer.is_on() {
+            *lock(&run.trace.queued) = queued.elapsed();
+        }
         run.slot.set(permit).await;
         ctx.set_agent_status(&run.id, AgentStatus::Running);
         // Written while it waited for its slot.

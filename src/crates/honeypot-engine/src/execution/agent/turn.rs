@@ -219,7 +219,7 @@ pub(super) async fn play_turn(
 
 impl Player<'_> {
     fn start_request(&mut self, outgoing: &Outgoing) -> Result<(), EngineError> {
-        self.probe.begin(outgoing);
+        self.probe.begin(outgoing, self.applied.model.as_deref());
         if let Some(message) = outgoing.humans.last()
             && self.ctx.start_agent_request(&self.run.id, &message.id)?
         {

@@ -1,6 +1,6 @@
 //! The order of things in a run, for the performance traces: who starts, sleeps, waits, ends.
 
-use honeypot_core::{ExecutionEvent, HumanRequestKind};
+use honeypot_core::{Actor, ExecutionEvent, HumanRequestKind};
 use honeypot_trace::{Line, What};
 
 use super::ExecutionCtx;
@@ -54,12 +54,20 @@ impl ExecutionCtx {
                     kind: kind_name(*kind).to_owned(),
                 },
             ),
-            ExecutionEvent::PermissionAnswered { request, .. }
-            | ExecutionEvent::HumanAnswered { request, .. } => (
+            ExecutionEvent::HumanAnswered { request, by, .. } => (
                 None,
                 What::Answered {
                     request: request.to_string(),
                     withdrawn: false,
+                    concierge: *by == Actor::Concierge,
+                },
+            ),
+            ExecutionEvent::PermissionAnswered { request, .. } => (
+                None,
+                What::Answered {
+                    request: request.to_string(),
+                    withdrawn: false,
+                    concierge: false,
                 },
             ),
             ExecutionEvent::RequestsWithdrawn { requests, .. } => {
@@ -69,6 +77,7 @@ impl ExecutionCtx {
                         What::Answered {
                             request: request.to_string(),
                             withdrawn: true,
+                            concierge: false,
                         },
                     );
                 }

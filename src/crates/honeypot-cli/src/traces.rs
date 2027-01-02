@@ -308,7 +308,14 @@ fn timeline(lines: &[Line]) {
             What::Answered {
                 withdrawn: true, ..
             } => ("withdrawn", String::new()),
-            What::Answered { .. } => ("answered", String::new()),
+            What::Answered { concierge, .. } => (
+                "answered",
+                if *concierge {
+                    t!("cli.traces.cause.concierge")
+                } else {
+                    String::new()
+                },
+            ),
             What::Prepared { failed } => ("prepared", failure(*failed)),
             What::Corrected { .. } => ("corrected", String::new()),
             What::Session(s) => (

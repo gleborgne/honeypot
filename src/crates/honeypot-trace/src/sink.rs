@@ -285,7 +285,7 @@ impl Writer {
         if self.file.as_ref().is_none_or(full) {
             self.file = None;
             let open = self.open(day, first as u64)?;
-            self.clean(&open.path);
+            self.clean(&open.path)?;
             self.file = Some(open);
         }
         let Some(open) = &mut self.file else {
@@ -333,10 +333,9 @@ impl Writer {
     }
 
     /// The files that are too old or too many go, never `current`, the one being written.
-    fn clean(&self, current: &Path) {
-        let Ok(all) = files(&self.dir) else {
-            return;
-        };
+    /// Fails when one that should go stays, and leaves no room for it.
+    fn clean(&self, current: &Path) -> io::Result<()> {
+        let all = files(&self.dir)?;
         let oldest = Timestamp::now()
             .checked_sub(self.limits.max_age)
             .unwrap_or(Timestamp::UNIX_EPOCH)
@@ -344,13 +343,20 @@ impl Writer {
             .to_string();
         // The one being written may become that big.
         let mut total = self.limits.file_bytes;
+        let mut stuck = None;
         for part in all.into_iter().rev().filter(|part| part.path != current) {
-            total += part.size;
-            if (total > self.limits.total_bytes || part.day < oldest)
-                && let Err(e) = std::fs::remove_file(&part.path)
-            {
-                tracing::debug!(path = %part.path.display(), error = %e, "removing an old trace");
+            if total + part.size > self.limits.total_bytes || part.day < oldest {
+                match std::fs::remove_file(&part.path) {
+                    Ok(()) => continue,
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                    Err(e) => stuck = Some(e),
+                }
             }
+            total += part.size;
+        }
+        match stuck {
+            Some(e) if total > self.limits.total_bytes => Err(e),
+            _ => Ok(()),
         }
     }
 }
@@ -420,6 +426,7 @@ mod tests {
             "1-export.jsonl",
             "2020-01-01.jsonl",
             "2020-01-01.1.jsonl",
+            "20200101.001.jsonl",
         ];
         for name in others {
             std::fs::write(dir.path().join(name), "kept").unwrap();
@@ -465,6 +472,36 @@ mod tests {
         tracer.flush();
         assert_eq!(read(dir.path(), None).unwrap().lines.len(), 1);
         assert!(!dir.path().join(name).exists());
+    }
+
+    /// Somebody holds an old file: nothing is written past the limit.
+    #[test]
+    #[cfg(windows)]
+    fn an_old_file_that_stays_takes_its_place() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("2020-01-01.001.jsonl");
+        std::fs::write(&old, "x".repeat(900)).unwrap();
+        let held = OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&old)
+            .unwrap();
+        let limits = Limits {
+            file_bytes: 1000,
+            total_bytes: 1500,
+            ..Limits::default()
+        };
+        let tracer = Tracer::open(dir.path(), limits).unwrap();
+        tracer.write(|| service("1"));
+        tracer.flush();
+        assert_eq!(sizes(dir.path()), [900, 0]);
+        drop(held);
+        tracer.write(|| service("2"));
+        tracer.flush();
+        assert!(!old.exists());
+        assert!(!read(dir.path(), None).unwrap().lines.is_empty());
     }
 
     #[test]

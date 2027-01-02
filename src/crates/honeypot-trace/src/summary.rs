@@ -279,8 +279,16 @@ impl Summary {
                     out.asked += 1;
                     waiting.insert(request.clone(), line);
                 }
-                What::Answered { request, withdrawn } => {
-                    if let Some(asked) = waiting.remove(request).filter(|_| !withdrawn) {
+                What::Answered {
+                    request,
+                    withdrawn,
+                    concierge,
+                } => {
+                    if let Some(asked) = waiting.remove(request) {
+                        if *withdrawn || *concierge {
+                            out.asked -= 1;
+                            continue;
+                        }
                         let waited = line.at.duration_since(asked.at).as_millis();
                         out.asked_ms += u64::try_from(waited).unwrap_or(0);
                     }
@@ -453,6 +461,38 @@ mod tests {
         assert_eq!((upkeep.notes, upkeep.refused_lines), (2, 3));
         assert_eq!(upkeep.note_late.most, Some(40_000));
         assert_eq!(upkeep.no_note["budget"], 1);
+    }
+
+    #[test]
+    fn only_what_the_human_answered_counts_as_their_wait() {
+        let at = |ms: i64, what| Line {
+            at: jiff::Timestamp::from_millisecond(ms).unwrap(),
+            ..Line::now(what)
+        };
+        let asked = |ms, request: &str| {
+            let (request, kind) = (request.to_owned(), "question".to_owned());
+            at(ms, What::Asked { request, kind })
+        };
+        let over = |ms, request: &str, withdrawn, concierge| {
+            let request = request.to_owned();
+            at(
+                ms,
+                What::Answered {
+                    request,
+                    withdrawn,
+                    concierge,
+                },
+            )
+        };
+        let summary = Summary::of(&[
+            asked(0, "a"),
+            asked(0, "b"),
+            asked(0, "c"),
+            over(10, "a", false, false),
+            over(500, "b", true, false),
+            over(900, "c", false, true),
+        ]);
+        assert_eq!((summary.asked, summary.asked_ms), (1, 10));
     }
 
     #[test]

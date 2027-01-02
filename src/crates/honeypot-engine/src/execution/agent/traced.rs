@@ -10,7 +10,9 @@ use honeypot_trace::{AgentWork, Cause, Line, SessionStart, ToolUse, Tracer, Turn
 use serde_json::Value;
 
 use crate::execution::ctx::ExecutionCtx;
+use crate::mailbox::InboxMessage;
 use crate::mcp::mcp_role;
+use crate::messages::for_agent;
 use crate::sync::lock;
 use crate::turns::Outgoing;
 
@@ -92,8 +94,8 @@ impl<'a> Probe<'a> {
         }
     }
 
-    /// `sent` is about to start a turn.
-    pub fn begin(&mut self, sent: &Outgoing) {
+    /// `sent` is about to start a turn, played by `model`.
+    pub fn begin(&mut self, sent: &Outgoing, model: Option<&str>) {
         if !self.tracer.is_on() {
             return;
         }
@@ -123,7 +125,7 @@ impl<'a> Probe<'a> {
         let again = causes.contains(&Cause::Account);
         let work = AgentWork {
             harness: Some(self.run.agent.harness),
-            model: self.ctx.wanted_settings(&self.run.id).model,
+            model: model.map(str::to_owned),
             causes,
             prompt_bytes: length(sent),
             own_bytes: if again { 0 } else { own },
@@ -285,14 +287,16 @@ fn size(text: &str) -> u64 {
     text.len() as u64
 }
 
-/// About how long the message is, without a copy of its pictures.
+/// How long the message is, without a copy of its pictures.
 fn length(sent: &Outgoing) -> u64 {
-    let text = sent.text.as_ref().map_or(0, |m| size(&m.text));
-    text + sent
-        .humans
-        .iter()
-        .map(|m| size(&m.message.text))
-        .sum::<u64>()
+    let own = sent.text.as_ref().map(|m| size(&m.text));
+    let words = |m: &InboxMessage| size(&for_agent(&m.by, m.message.text.clone()));
+    let parts = own.into_iter().chain(sent.humans.iter().map(words));
+    // An empty line between two of them, as `UserMessage::merge` does.
+    parts
+        .filter(|size| *size > 0)
+        .reduce(|all, size| all + 2 + size)
+        .unwrap_or(0)
 }
 
 fn count(n: usize) -> u32 {
@@ -356,6 +360,27 @@ mod tests {
         }
         assert_eq!(program("Bash", &json!({ "path": "a" })), None);
         assert_eq!(program("Edit", &json!({ "command": "git" })), None);
+    }
+
+    #[test]
+    fn a_message_is_as_long_as_what_is_sent() {
+        let from = |by: Actor, text: &str| InboxMessage {
+            id: String::new(),
+            message: honeypot_harness::UserMessage::text(text),
+            attachments: Vec::new(),
+            by,
+            delivery: honeypot_core::MessageDelivery::Immediate,
+            hold: false,
+            tracked: false,
+        };
+        let humans = vec![from(Actor::Human, "Go."), from(Actor::Concierge, "Stop.")];
+        for sent in [
+            Outgoing::default(),
+            Outgoing::humans(humans.clone()),
+            Outgoing::text("News.").with(humans),
+        ] {
+            assert_eq!(length(&sent), size(&sent.message().text));
+        }
     }
 
     #[test]

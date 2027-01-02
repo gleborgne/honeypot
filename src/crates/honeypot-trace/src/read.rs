@@ -38,8 +38,9 @@ impl Part {
     fn parse(name: &str) -> Option<(String, u32)> {
         let (day, rest) = name.split_once('.')?;
         let number = rest.strip_suffix(".jsonl")?.parse().ok()?;
-        day.parse::<jiff::civil::Date>().ok()?;
-        (Self::name(day, number) == name).then(|| (day.to_owned(), number))
+        // Written the same way: a date has other forms.
+        let date: jiff::civil::Date = day.parse().ok()?;
+        (Self::name(&date.to_string(), number) == name).then(|| (day.to_owned(), number))
     }
 }
 
