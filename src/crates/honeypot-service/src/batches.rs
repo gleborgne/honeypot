@@ -238,11 +238,15 @@ fn try_close(
         return Ok(None);
     }
     let mut last = None;
+    let mut took = Some(began.elapsed());
     for mut batch in found {
         batch.number = runtime.read(TaskState::next_batch_number);
         last = Some(batch.batch.clone());
-        crate::traced::batch(&core.tracer, task, &batch, began.elapsed());
+        let traced = core.tracer.is_on().then(|| batch.clone());
         core.append_task(task, TaskEvent::BatchClosed(Box::new(batch)))?;
+        if let Some(batch) = traced {
+            crate::traced::batch(&core.tracer, task, &batch, took.take());
+        }
     }
     Ok(last)
 }

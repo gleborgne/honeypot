@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Instant;
 
 use honeypot_config::ResolvedOrchestration;
 use honeypot_config::model::RepoConfig;
@@ -13,6 +14,7 @@ use honeypot_core::{
 };
 use honeypot_git::Repo;
 use honeypot_store::TaskLayout;
+use honeypot_trace::{Line, What};
 use honeypot_workspace::lost::Traces;
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinHandle;
@@ -203,6 +205,7 @@ impl Engine {
         })?;
 
         let worktrees = TaskLayout::run_worktree_name(&id);
+        let began = Instant::now();
         let prepared = Workspace::prepare(
             mode,
             &resolved.project.repos,
@@ -233,6 +236,11 @@ impl Engine {
                     Err(e)
                 }
             }
+        });
+        self.services.tracer.write(|| {
+            let failed = prepared.is_err();
+            let line = Line::now(What::Prepared { failed }).took(began.elapsed());
+            line.task(task.id.as_str()).run(id.as_str())
         });
         let workspace = match prepared {
             Ok(workspace) => workspace,

@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use honeypot_core::Actor;
 use honeypot_harness::{HarnessEvent, SessionSpec};
 use honeypot_trace::{AgentWork, Cause, Line, SessionStart, ToolUse, Tracer, TurnEnd, What};
 use serde_json::Value;
@@ -30,7 +31,9 @@ pub(super) fn session(
         effort: spec.effort.clone(),
         resumed: spec.resume.is_some(),
         handover,
-        queued_ms: u64::try_from(lock(&run.trace.queued).as_millis()).unwrap_or(u64::MAX),
+        failed: false,
+        // Told once: another session may use the same slot.
+        queued_ms: ms(std::mem::take(&mut *lock(&run.trace.queued))),
         instructions_bytes: size(spec.system_prompt.as_deref().unwrap_or_default()),
         tools_bytes: match &spec.mcp_config {
             Some(_) => {
@@ -69,6 +72,8 @@ struct Running {
     /// Since when at least one tool works.
     busy: Option<Instant>,
     tools_took: Duration,
+    /// Bytes of the answers of the human in its message.
+    answered: usize,
 }
 
 struct Call {
@@ -94,12 +99,18 @@ impl<'a> Probe<'a> {
         }
         self.cut();
         let mut causes = std::mem::take(&mut *lock(&self.run.trace.causes));
-        if !sent.humans.is_empty() {
-            causes.insert(Cause::Human);
+        for message in &sent.humans {
+            causes.insert(match message.by {
+                Actor::Concierge => Cause::Concierge,
+                Actor::Human | Actor::Agent(_) => Cause::Human,
+            });
         }
-        let text = sent.text.as_ref().map_or(0, |m| size(&m.text));
-        // What the human or its parent asked for is no overhead.
-        let task = if causes.contains(&Cause::Start) {
+        let answered = std::mem::take(&mut *lock(&self.run.trace.answered));
+        let text = sent.text.as_ref().map_or("", |m| m.text.as_str());
+        // What the human or its parent asked for is no overhead, even told again to a new
+        // conversation.
+        let whole = text.contains(self.run.prompt.trim_end());
+        let task = if whole || causes.contains(&Cause::Start) {
             let task = &self.ctx.task;
             let criteria: usize = task.success_criteria.iter().map(String::len).sum();
             let asked = self.run.trace.asked_bytes;
@@ -107,10 +118,16 @@ impl<'a> Probe<'a> {
         } else {
             0
         };
+        let own = size(text).saturating_sub(task + answered as u64);
+        // The words of the human and those of HoneyPot are not told apart any more.
+        let again = causes.contains(&Cause::Account);
         let work = AgentWork {
+            harness: Some(self.run.agent.harness),
+            model: self.ctx.wanted_settings(&self.run.id).model,
             causes,
-            prompt_bytes: size(&sent.message().text),
-            own_bytes: text.saturating_sub(task),
+            prompt_bytes: length(sent),
+            own_bytes: if again { 0 } else { own },
+            again_bytes: if again { own } else { 0 },
             ..AgentWork::default()
         };
         self.turn = Some(Running {
@@ -119,6 +136,7 @@ impl<'a> Probe<'a> {
             calls: HashMap::new(),
             busy: None,
             tools_took: Duration::ZERO,
+            answered,
         });
     }
 
@@ -127,13 +145,14 @@ impl<'a> Probe<'a> {
         if let Some(turn) = self.turn.take() {
             let mut causes = turn.work.causes;
             lock(&self.run.trace.causes).append(&mut causes);
+            *lock(&self.run.trace.answered) += turn.answered;
         }
     }
 
     /// HoneyPot wrote in the running turn.
     pub fn added(&mut self, sent: &Outgoing) {
         if let Some(turn) = &mut self.turn {
-            turn.work.added_bytes += size(&sent.message().text);
+            turn.work.added_bytes += sent.text.as_ref().map_or(0, |m| size(&m.text));
         }
     }
 
@@ -163,7 +182,7 @@ impl<'a> Probe<'a> {
                     let call = Call {
                         began: now,
                         tool: name.clone(),
-                        program: program(input),
+                        program: program(name, input),
                     };
                     turn.calls.insert(id.clone(), call);
                 }
@@ -266,6 +285,16 @@ fn size(text: &str) -> u64 {
     text.len() as u64
 }
 
+/// About how long the message is, without a copy of its pictures.
+fn length(sent: &Outgoing) -> u64 {
+    let text = sent.text.as_ref().map_or(0, |m| size(&m.text));
+    text + sent
+        .humans
+        .iter()
+        .map(|m| size(&m.message.text))
+        .sum::<u64>()
+}
+
 fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
@@ -283,10 +312,18 @@ fn weight(value: &Value) -> u64 {
 
 /// The program a shell command starts, past a change of folder. `None` unless its name is plain:
 /// the rest of a command may hold a path or a secret, and is never written.
-fn program(input: &Value) -> Option<String> {
+fn program(tool: &str, input: &Value) -> Option<String> {
+    if !["Bash", "PowerShell", "Shell"].contains(&tool) {
+        return None;
+    }
     let command = input.get("command")?.as_str()?;
     let mut parts = command.split(['&', ';', '\n', '|']).map(str::trim);
     let part = parts.find(|p| !p.is_empty() && *p != "cd" && !p.starts_with("cd "))?;
+    // What looks like a program may be in the middle of a quoted folder.
+    let before = &command[..part.as_ptr() as usize - command.as_ptr() as usize];
+    if before.contains(['"', '\'', '`', '\\', '(']) {
+        return None;
+    }
     let name = part.split_whitespace().next()?;
     let plain = name.len() <= 24
         && name
@@ -303,7 +340,7 @@ mod tests {
 
     #[test]
     fn only_a_plain_program_name_is_kept_of_a_command() {
-        let of = |command: &str| program(&json!({ "command": command }));
+        let of = |command: &str| program("Bash", &json!({ "command": command }));
         assert_eq!(of("cd src && cargo test -p x").as_deref(), Some("cargo"));
         assert_eq!(of("git status\nls").as_deref(), Some("git"));
         for hidden in [
@@ -313,10 +350,12 @@ mod tests {
             "'x y'",
             "",
             "Sk3cr3t",
+            "cd \"a & private\" && ls",
         ] {
             assert_eq!(of(hidden), None, "{hidden}");
         }
-        assert_eq!(program(&json!({ "path": "a" })), None);
+        assert_eq!(program("Bash", &json!({ "path": "a" })), None);
+        assert_eq!(program("Edit", &json!({ "command": "git" })), None);
     }
 
     #[test]

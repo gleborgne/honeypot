@@ -103,6 +103,8 @@ pub struct RunningService {
     server: JoinHandle<std::io::Result<()>>,
     /// Closes the API.
     stop_server: oneshot::Sender<()>,
+    /// The commands of Git go to the traces of this service.
+    _observing: Option<honeypot_git::Observing>,
 }
 
 impl RunningService {
@@ -193,10 +195,10 @@ impl Service {
             .context("the data folder")?;
         let token = auth::load_or_create_token(&layout.api_token_file())
             .context("reading the API token")?;
-        let tracer = if traces {
+        let (tracer, observing) = if traces {
             traced::open(&layout)
         } else {
-            Tracer::off()
+            (Tracer::off(), None)
         };
         let outside = core::Outside {
             logins: sign_in.logins.clone(),
@@ -309,6 +311,7 @@ impl Service {
             phones,
             server,
             stop_server,
+            _observing: observing,
         })
     }
 

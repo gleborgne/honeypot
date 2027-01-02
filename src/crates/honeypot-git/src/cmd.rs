@@ -2,7 +2,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use crate::error::{GitError, Result};
@@ -217,22 +217,36 @@ impl Git {
     }
 }
 
-type Observer = Box<dyn Fn(&str, Duration) + Send + Sync>;
+type Observer = Arc<dyn Fn(&str, Duration) + Send + Sync>;
 
-static OBSERVER: OnceLock<Observer> = OnceLock::new();
+static OBSERVER: RwLock<Option<Observer>> = RwLock::new(None);
 
-/// `observer` is told the name of each command of git of this process, and how long it took, from
-/// now on. Only the first one is kept.
-pub fn observe(observer: impl Fn(&str, Duration) + Send + Sync + 'static) {
-    let _ = OBSERVER.set(Box::new(observer));
+/// Says that the commands are observed, until it is dropped.
+pub struct Observing(Observer);
+
+/// `observer` is told the name of each command of git of this process, and how long it took, as
+/// long as what this returns is kept. The last one that came takes the place of the others.
+#[must_use = "nothing is observed once this is dropped"]
+pub fn observe(observer: impl Fn(&str, Duration) + Send + Sync + 'static) -> Observing {
+    let observer: Observer = Arc::new(observer);
+    *OBSERVER.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&observer));
+    Observing(observer)
+}
+
+impl Drop for Observing {
+    fn drop(&mut self) {
+        let mut now = OBSERVER.write().unwrap_or_else(PoisonError::into_inner);
+        now.take_if(|observer| Arc::ptr_eq(observer, &self.0));
+    }
 }
 
 /// A command that runs, when somebody observes them.
-struct Timed(String, Instant, &'static Observer);
+struct Timed(String, Instant, Observer);
 
 impl Timed {
     fn start(git: &Git) -> Option<Self> {
-        let observer = OBSERVER.get()?;
+        let observer = OBSERVER.read().unwrap_or_else(PoisonError::into_inner);
+        let observer = observer.clone()?;
         Some(Self(git.name().to_owned(), Instant::now(), observer))
     }
 }
@@ -335,5 +349,26 @@ pub(crate) mod started {
         let mut new = here().split_off(before);
         new.sort();
         (out, new)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The service starts again in the same process: the end of the first one takes nothing from
+    /// the second, and nothing is left after both.
+    #[test]
+    fn git_is_observed_as_long_as_somebody_wants_it() {
+        let first = observe(|_, _| {});
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let heard = Arc::clone(&told);
+        let second = observe(move |name, _| heard.lock().unwrap().push(name.to_owned()));
+        drop(first);
+        let dir = tempfile::tempdir().unwrap();
+        Git::new(dir.path()).args(["version"]).output().unwrap();
+        assert!(told.lock().unwrap().iter().any(|name| name == "version"));
+        drop(second);
+        assert!(OBSERVER.read().unwrap().is_none());
     }
 }

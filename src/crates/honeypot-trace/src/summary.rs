@@ -1,6 +1,6 @@
 //! What the lines say together: where the time and the tokens go.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use honeypot_core::{HarnessKind, TokenUsage};
 
@@ -15,6 +15,8 @@ pub struct Summary {
     pub agents: Vec<AgentSum>,
     /// The turns by what started them.
     pub causes: BTreeMap<Vec<Cause>, TurnSum>,
+    /// The turns by the harness and the model that played them.
+    pub models: BTreeMap<String, TurnSum>,
     pub tools: Vec<(String, ToolUse)>,
     /// By the name of its work.
     pub concierge: BTreeMap<String, ConciergeSum>,
@@ -38,6 +40,8 @@ pub struct TurnSum {
     pub tokens: TokenUsage,
     /// Turns whose harness gave no count, or that were cut.
     pub uncounted: u32,
+    /// Turns counted without the part read from a cache.
+    pub cache_unknown: u32,
     /// What HoneyPot wrote in their messages.
     pub own_bytes: u64,
 }
@@ -48,9 +52,12 @@ pub struct AgentSum {
     pub agent: String,
     pub profile: Option<String>,
     pub harness: Option<HarnessKind>,
-    pub model: Option<String>,
+    /// Those it worked with.
+    pub models: BTreeSet<String>,
     pub turns: TurnSum,
     pub sessions: u32,
+    /// Sessions that could not start.
+    pub not_started: u32,
     pub start_ms: u64,
     pub queued_ms: u64,
     /// Half of its turns said or did something within this time.
@@ -68,6 +75,7 @@ pub struct ConciergeSum {
     pub queued_ms: u64,
     pub tokens: TokenUsage,
     pub uncounted: u32,
+    pub cache_unknown: u32,
     pub given_bytes: u64,
 }
 
@@ -83,6 +91,8 @@ pub struct Upkeep {
     /// Why there was none.
     pub no_note: BTreeMap<String, u32>,
     pub refused_lines: u32,
+    /// Notes the human rewrote.
+    pub corrected: u32,
     pub documents: u32,
     /// Documents published more than once.
     pub new_versions: u32,
@@ -150,11 +160,12 @@ impl Summary {
                     let agent = &mut out.agents[at];
                     agent.profile = Some(start.profile.clone());
                     agent.harness = Some(start.harness);
-                    agent.model.clone_from(&start.model);
+                    agent.models.extend(start.model.clone());
                     agent.sessions += 1;
                     agent.start_ms += ms;
                     agent.queued_ms += start.queued_ms;
-                    if !start.resumed {
+                    agent.not_started += u32::from(start.failed);
+                    if !start.resumed && !start.failed {
                         agent.given_bytes += start.instructions_bytes + start.tools_bytes;
                     }
                 }
@@ -167,16 +178,25 @@ impl Summary {
                         ..TurnSum::default()
                     };
                     match work.tokens {
-                        Some(tokens) => turn.tokens = tokens,
+                        Some(tokens) => {
+                            turn.tokens = tokens;
+                            turn.cache_unknown = u32::from(tokens.cached_input_tokens.is_none());
+                        }
                         None => turn.uncounted = 1,
                     }
                     let causes = work.causes.iter().copied().collect();
                     out.causes.entry(causes).or_default().add(turn);
+                    if let Some(harness) = work.harness {
+                        let model = work.model.as_deref().unwrap_or("-");
+                        let name = format!("{harness} {model}");
+                        out.models.entry(name).or_default().add(turn);
+                    }
                     for (name, used) in &work.tools {
                         tools.entry(name.clone()).or_default().add(*used);
                     }
                     if let Some(at) = at {
                         out.agents[at].turns.add(turn);
+                        out.agents[at].models.extend(work.model.clone());
                         first[at].extend(work.first_ms);
                     }
                 }
@@ -196,7 +216,10 @@ impl Summary {
                     sum.queued_ms += queued_ms;
                     sum.given_bytes += rules_bytes + prompt_bytes;
                     match tokens {
-                        Some(tokens) => sum.tokens = sum.tokens.plus(*tokens),
+                        Some(tokens) => {
+                            sum.tokens = sum.tokens.plus(*tokens);
+                            sum.cache_unknown += u32::from(tokens.cached_input_tokens.is_none());
+                        }
                         None => sum.uncounted += 1,
                     }
                 }
@@ -227,6 +250,7 @@ impl Summary {
                     out.upkeep.new_versions += u32::from(*version > 1);
                 }
                 What::Edition { .. } => out.upkeep.editions += 1,
+                What::Corrected { .. } => out.upkeep.corrected += 1,
                 What::Calls {
                     family,
                     name,
@@ -255,8 +279,8 @@ impl Summary {
                     out.asked += 1;
                     waiting.insert(request.clone(), line);
                 }
-                What::Answered { request } => {
-                    if let Some(asked) = waiting.remove(request) {
+                What::Answered { request, withdrawn } => {
+                    if let Some(asked) = waiting.remove(request).filter(|_| !withdrawn) {
                         let waited = line.at.duration_since(asked.at).as_millis();
                         out.asked_ms += u64::try_from(waited).unwrap_or(0);
                     }
@@ -264,6 +288,7 @@ impl Summary {
                 What::Lost { count } => out.lost += count,
                 What::Service { .. }
                 | What::Run { .. }
+                | What::Prepared { .. }
                 | What::Step { .. }
                 | What::Status { .. }
                 | What::Unknown => {}
@@ -300,6 +325,7 @@ impl TurnSum {
         self.tools_ms += other.tools_ms;
         self.tokens = self.tokens.plus(other.tokens);
         self.uncounted += other.uncounted;
+        self.cache_unknown += other.cache_unknown;
         self.own_bytes += other.own_bytes;
     }
 }
@@ -311,9 +337,10 @@ impl AgentSum {
             agent: agent.to_owned(),
             profile: None,
             harness: None,
-            model: None,
+            models: BTreeSet::new(),
             turns: TurnSum::default(),
             sessions: 0,
+            not_started: 0,
             start_ms: 0,
             queued_ms: 0,
             first_ms: None,
@@ -331,6 +358,8 @@ mod tests {
 
     fn turn(cause: Cause, tokens: Option<u64>) -> Line {
         let work = AgentWork {
+            harness: Some(HarnessKind::Claude),
+            model: Some(if tokens.is_some() { "opus" } else { "haiku" }.to_owned()),
             causes: [cause].into(),
             own_bytes: 100,
             first_ms: Some(40),
@@ -377,6 +406,7 @@ mod tests {
             model: None,
             effort: None,
             resumed: false,
+            failed: false,
             handover: false,
             queued_ms: 7,
             instructions_bytes: 10,
@@ -401,6 +431,15 @@ mod tests {
         assert_eq!(woken.uncounted, 1);
         assert_eq!(summary.turns().tokens.input_tokens, 70);
         assert_eq!(summary.tools[0].1.n, 6);
+        // The cache was told by none of the two counted ones.
+        assert_eq!(summary.turns().cache_unknown, 2);
+        let models: Vec<_> = summary
+            .models
+            .iter()
+            .map(|(m, t)| (m.as_str(), t.turns))
+            .collect();
+        assert_eq!(models, [("claude haiku", 1), ("claude opus", 2)]);
+        assert_eq!(agent.models.len(), 2);
     }
 
     #[test]

@@ -322,11 +322,14 @@ impl ExecutionCtx {
 
     pub fn append(&self, event: ExecutionEvent) -> Result<(), EngineError> {
         let tracer = &self.services.tracer;
-        tracer.is_on().then(|| self.trace_event(&event));
+        if !tracer.is_on() {
+            return self.journal.append(event).map(|_| ());
+        }
         let began = Instant::now();
-        let written = self.journal.append(event).map(|_| ());
+        let written = self.journal.append(event);
         tracer.call(Family::Journal, "run", began.elapsed(), 0);
-        written
+        self.trace_event(&written?.event);
+        Ok(())
     }
 
     pub fn set_step(

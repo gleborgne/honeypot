@@ -81,6 +81,11 @@ pub enum What {
     Run {
         status: ExecutionStatus,
     },
+    /// The folders of a run were made ready (worktrees, attachments), before its first step.
+    Prepared {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        failed: bool,
+    },
     Step {
         step: String,
         state: StepState,
@@ -104,8 +109,11 @@ pub enum What {
     },
     Answered {
         request: String,
+        /// Nobody answered: it was taken back.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        withdrawn: bool,
     },
-    /// The process of an agent started. `ms`: what the start took.
+    /// The process of an agent started, or could not. `ms`: what the start took.
     Session(SessionStart),
     /// A turn of an agent, from the message that starts it to its end.
     Turn(Box<AgentWork>),
@@ -134,7 +142,8 @@ pub enum What {
         tokens: Option<TokenUsage>,
         outcome: String,
     },
-    /// A batch of work was written in the logbook. `ms`: reading the journals and Git.
+    /// A batch of work was written in the logbook. `ms`: reading the journals and Git, told once
+    /// for those found together.
     Batch {
         batch: String,
         number: u32,
@@ -161,6 +170,10 @@ pub enum What {
         #[serde(default, skip_serializing_if = "is_zero")]
         refused_lines: u32,
         end: NoteEnd,
+    },
+    /// The human rewrote the note of a batch.
+    Corrected {
+        batch: String,
     },
     /// A version of a document was published.
     Document {
@@ -207,6 +220,8 @@ pub enum Cause {
     Start,
     /// The human wrote.
     Human,
+    /// The concierge wrote, for the human.
+    Concierge,
     /// The human answered a question it had asked.
     Answer,
     /// Results of its agents, or messages of other ones.
@@ -242,6 +257,8 @@ pub struct SessionStart {
     pub effort: Option<String>,
     /// It goes on with its conversation.
     pub resumed: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub failed: bool,
     /// Its conversation is lost: it is told what was done.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub handover: bool,
@@ -258,12 +275,21 @@ pub struct SessionStart {
 /// What an agent did in one turn.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AgentWork {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<HarnessKind>,
+    /// Absent: the one its harness chooses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     /// More than one: they came together.
     pub causes: BTreeSet<Cause>,
     /// The message that starts the turn.
     pub prompt_bytes: u64,
-    /// The part of it HoneyPot wrote: its rules, its news. The task itself is not in it.
+    /// The part of it HoneyPot wrote: its rules, its news. Neither the task nor the words of the
+    /// human are in it.
     pub own_bytes: u64,
+    /// The part of it told once more, as another account takes over.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub again_bytes: u64,
     /// What HoneyPot added while the turn ran, beside the answers of its tools.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub added_bytes: u64,

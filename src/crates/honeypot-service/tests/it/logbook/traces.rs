@@ -58,6 +58,28 @@ async fn the_upkeep_of_the_summary_is_traced() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_note_corrected_by_the_human_is_traced_without_its_words() {
+    use honeypot_trace::What;
+
+    let env = Env::no_repo();
+    let s = start_with(&env, true, |config| config.traces = true).await;
+    let batch = s.first_batch().await;
+    let path = s.path(&format!("logbook/{batch}"));
+    let mine = json!({ "done": ["Zebra."], "now": "Ready." });
+    let (status, _) = s.service.call(Method::PUT, &path, Some(mine)).await;
+    assert_eq!(status, StatusCode::OK);
+    s.service.shutdown();
+
+    let dir = env.layout.traces_dir();
+    let lines = honeypot_trace::read(&dir, None).unwrap().lines;
+    let corrected = What::Corrected {
+        batch: batch.to_string(),
+    };
+    assert_eq!(lines.iter().filter(|l| l.what == corrected).count(), 1);
+    assert!(!serde_json::to_string(&lines).unwrap().contains("Zebra"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn nothing_is_traced_without_the_debug_mode() {
     let env = Env::no_repo();
     env.start().shutdown();

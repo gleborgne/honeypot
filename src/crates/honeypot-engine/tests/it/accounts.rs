@@ -1,6 +1,8 @@
 //! Several accounts on one harness: which one works, and what follows when nothing is left of
 //! it.
 
+mod traces;
+
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};

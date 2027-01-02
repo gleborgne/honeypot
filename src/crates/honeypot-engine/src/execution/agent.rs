@@ -25,12 +25,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use honeypot_config::resolve::ResolvedAgent;
-use honeypot_core::{ExecutionEvent, ExecutionStatus, HarnessKind, SessionControls, StepId};
+use honeypot_core::{
+    ExecutionEvent, ExecutionStatus, HarnessKind, HumanAnswer, SessionControls, StepId,
+};
 use honeypot_trace::Cause;
 
 use crate::accounts::Working;
 use crate::error::EngineError;
 use crate::mailbox::{InboxMessage, Mailbox};
+use crate::mcp::answer_text;
 use crate::scheduler::QuotaKey;
 use crate::slot::AgentSlot;
 use crate::sync::lock;
@@ -107,6 +110,8 @@ pub(crate) struct Trace {
     asked_bytes: usize,
     /// How long it waited for the slot of its next session.
     queued: Mutex<Duration>,
+    /// How long the answers of the human its next turn starts with are, in bytes.
+    answered: Mutex<usize>,
 }
 
 impl Trace {
@@ -119,6 +124,13 @@ impl Trace {
 
     fn because(&self, cause: Cause) {
         lock(&self.causes).insert(cause);
+    }
+
+    /// Its next turn starts with them.
+    fn answered(&self, answers: &[(String, HumanAnswer)]) {
+        self.because(Cause::Answer);
+        let bytes: usize = answers.iter().map(|(_, a)| answer_text(a).len()).sum();
+        *lock(&self.answered) += bytes;
     }
 
     pub fn last_session(&self) -> (Option<String>, Option<QuotaKey>) {

@@ -19,22 +19,48 @@ pub struct Reading {
     pub unread: usize,
 }
 
-/// The files of the traces with their size, oldest first. Anything else in the folder is left
-/// alone.
-pub(crate) fn files(dir: &Path) -> io::Result<Vec<(PathBuf, u64)>> {
+/// A file of the traces. In the order of their time.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Part {
+    /// `2027-01-02`.
+    pub day: String,
+    pub number: u32,
+    pub path: PathBuf,
+    pub size: u64,
+}
+
+impl Part {
+    pub fn name(day: &str, number: u32) -> String {
+        format!("{day}.{number:03}.jsonl")
+    }
+
+    /// The day and the number in a name written by [`Part::name`], and by nothing else.
+    fn parse(name: &str) -> Option<(String, u32)> {
+        let (day, rest) = name.split_once('.')?;
+        let number = rest.strip_suffix(".jsonl")?.parse().ok()?;
+        day.parse::<jiff::civil::Date>().ok()?;
+        (Self::name(day, number) == name).then(|| (day.to_owned(), number))
+    }
+}
+
+/// The files of the traces, oldest first. Anything else in the folder is left alone.
+pub(crate) fn files(dir: &Path) -> io::Result<Vec<Part>> {
     let mut all = Vec::new();
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name();
-        let ours = name.to_str().is_some_and(|name| {
-            name.ends_with(".jsonl") && name.starts_with(|c: char| c.is_ascii_digit())
-        });
-        if !ours {
+        let Some((day, number)) = name.to_str().and_then(Part::parse) else {
             continue;
-        }
+        };
         // Not the size of the folder entry: Windows leaves it behind while a file is written.
         match std::fs::metadata(entry.path()) {
-            Ok(metadata) => all.push((entry.path(), metadata.len())),
+            Ok(metadata) if metadata.is_file() => all.push(Part {
+                day,
+                number,
+                path: entry.path(),
+                size: metadata.len(),
+            }),
+            Ok(_) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
         }
@@ -51,7 +77,7 @@ pub fn read(dir: &Path, since: Option<Timestamp>) -> io::Result<Reading> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(reading),
         Err(e) => return Err(e),
     };
-    for (path, size) in all {
+    for Part { path, size, .. } in all {
         let file = match std::fs::File::open(path) {
             Ok(file) => file,
             // The service made room meanwhile.

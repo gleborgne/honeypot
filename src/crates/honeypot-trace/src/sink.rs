@@ -6,25 +6,27 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
 use std::time::{Duration, Instant};
 
 use jiff::{SignedDuration, Timestamp};
 
 use crate::line::{Family, Line, What, millis};
-use crate::read::files;
+use crate::read::{Part, files};
 
 /// Lines that wait to be written. Past that, they are lost.
 const WAITING: usize = 4096;
 /// Longest wait of whoever asks for everything to be on the disk.
 const FLUSH_MAX: Duration = Duration::from_secs(2);
+/// Between two looks at a queue that is full.
+const FLUSH_RETRY: Duration = Duration::from_millis(10);
 
 /// What the traces may take, and what is worth a line of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
-    /// A new file is started past this size.
+    /// No file is bigger.
     pub file_bytes: u64,
-    /// The oldest files go past this size.
+    /// The oldest files go before all of them take more.
     pub total_bytes: u64,
     pub max_age: SignedDuration,
     /// How long calls are added up before a line says them.
@@ -105,7 +107,7 @@ impl Tracer {
     /// `line` is made only when the traces are on.
     pub fn write(&self, line: impl FnOnce() -> Line) {
         if let Some(shared) = &self.0 {
-            shared.send(Order::Write(Box::new(line())));
+            shared.send(Order::Write(Box::new(line().plain())));
         }
     }
 
@@ -129,10 +131,18 @@ impl Tracer {
     /// Everything said before is on the disk afterwards. Blocks, two seconds at most.
     pub fn flush(&self) {
         let Some(shared) = &self.0 else { return };
+        let end = Instant::now() + FLUSH_MAX;
         let (done, wait) = sync_channel(1);
-        if shared.orders.send(Order::Flush(done)).is_ok() {
-            let _ = wait.recv_timeout(FLUSH_MAX);
+        let mut order = Order::Flush(done);
+        loop {
+            order = match shared.orders.try_send(order) {
+                Ok(()) => break,
+                Err(TrySendError::Full(order)) if Instant::now() < end => order,
+                Err(_) => return,
+            };
+            std::thread::sleep(FLUSH_RETRY);
         }
+        let _ = wait.recv_timeout(end.saturating_duration_since(Instant::now()));
     }
 }
 
@@ -166,6 +176,7 @@ struct Writer {
 
 struct Open {
     file: File,
+    path: PathBuf,
     day: String,
     size: u64,
 }
@@ -181,7 +192,6 @@ impl Writer {
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => {
                     self.sums(&mut text);
-                    self.put(&mut text);
                     return;
                 }
             };
@@ -198,7 +208,6 @@ impl Writer {
                     }
                     Order::Flush(done) => {
                         self.sums(&mut text);
-                        self.put(&mut text);
                         let _ = done.try_send(());
                     }
                 }
@@ -211,6 +220,7 @@ impl Writer {
         }
     }
 
+    /// Writes `text`, what was added up, and what was lost.
     fn sums(&mut self, text: &mut Vec<u8>) {
         let since = std::mem::replace(&mut self.since, Timestamp::now());
         for ((family, name), sum) in std::mem::take(&mut self.calls) {
@@ -226,58 +236,83 @@ impl Writer {
             line.at = since;
             push(text, &line);
         }
+        self.put(text);
         let count = self.lost.swap(0, Ordering::Relaxed);
         if count > 0 {
             push(text, &Line::now(What::Lost { count }));
+            if !self.put(text) {
+                // That line is not one of them: it is said again.
+                self.lost.fetch_add(count - 1, Ordering::Relaxed);
+            }
         }
     }
 
-    fn put(&mut self, text: &mut Vec<u8>) {
-        if text.is_empty() {
-            return;
-        }
-        if let Err(e) = self.try_put(text) {
-            self.file = None;
-            if !self.failed {
-                tracing::warn!(dir = %self.dir.display(), error = %e, "the traces cannot be written");
+    /// Whole lines. Those that cannot be written are counted as lost: `false` then.
+    fn put(&mut self, text: &mut Vec<u8>) -> bool {
+        let mut left = text.as_slice();
+        let mut good = true;
+        while !left.is_empty() {
+            match self.put_some(left) {
+                Ok(written) => left = &left[written..],
+                Err(e) => {
+                    good = false;
+                    self.file = None;
+                    let lines = left.iter().filter(|b| **b == b'\n').count() as u64;
+                    self.lost.fetch_add(lines, Ordering::Relaxed);
+                    if !self.failed {
+                        tracing::warn!(dir = %self.dir.display(), error = %e, "the traces cannot be written");
+                    }
+                    self.failed = true;
+                    break;
+                }
             }
-            self.failed = true;
         }
         text.clear();
+        good
     }
 
-    fn try_put(&mut self, text: &[u8]) -> io::Result<()> {
+    /// As many lines as the file has room for, one at least. Returns their size.
+    fn put_some(&mut self, text: &[u8]) -> io::Result<usize> {
+        let max = self.limits.file_bytes;
+        let end = text.iter().position(|b| *b == b'\n');
+        let first = end.map_or(text.len(), |end| end + 1);
+        if first as u64 > max {
+            self.lost.fetch_add(1, Ordering::Relaxed);
+            return Ok(first);
+        }
         let day = Timestamp::now().strftime("%Y-%m-%d").to_string();
-        let full = |open: &Open| open.size >= self.limits.file_bytes || open.day != day;
+        let full = |open: &Open| open.size + first as u64 > max || open.day != day;
         if self.file.as_ref().is_none_or(full) {
             self.file = None;
-            self.file = Some(self.open(day)?);
-            self.clean();
+            let open = self.open(day, first as u64)?;
+            self.clean(&open.path);
+            self.file = Some(open);
         }
-        if let Some(open) = &mut self.file {
-            open.file.write_all(text)?;
-            open.size += text.len() as u64;
-        }
-        Ok(())
+        let Some(open) = &mut self.file else {
+            return Ok(first);
+        };
+        let room = usize::try_from(max - open.size).unwrap_or(usize::MAX);
+        let fits = &text[..room.min(text.len())];
+        let size = fits.iter().rposition(|b| *b == b'\n');
+        let size = size.map_or(first, |end| end + 1);
+        open.file.write_all(&text[..size])?;
+        open.size += size as u64;
+        Ok(size)
     }
 
-    /// The last file of the day when there is room in it, or the next one.
-    fn open(&self, day: String) -> io::Result<Open> {
-        let mut part = 1;
-        for (path, size) in files(&self.dir)? {
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            let Some(number) = part_of(name, &day) else {
-                continue;
-            };
-            let next = number + u32::from(size >= self.limits.file_bytes);
-            part = part.max(next);
-        }
-        let path = self.dir.join(format!("{day}.{part:03}.jsonl"));
+    /// The last file of the day when `first` has room in it, or the next one.
+    fn open(&self, day: String, first: u64) -> io::Result<Open> {
+        let last = files(&self.dir)?.into_iter().rfind(|p| p.day == day);
+        let number = last.map_or(1, |p| {
+            // One more byte: it may end in the middle of a line.
+            p.number + u32::from(p.size + 1 + first > self.limits.file_bytes)
+        });
+        let path = self.dir.join(Part::name(&day, number));
         let mut file = OpenOptions::new()
             .create(true)
             .read(true)
             .append(true)
-            .open(path)?;
+            .open(&path)?;
         let mut size = file.metadata()?.len();
         if size > 0 {
             // The service died in the middle of a line: the next one starts on its own.
@@ -289,15 +324,19 @@ impl Writer {
                 size += 1;
             }
         }
-        Ok(Open { file, day, size })
+        Ok(Open {
+            file,
+            path,
+            day,
+            size,
+        })
     }
 
-    /// The files that are too old or too many go, never the one being written.
-    fn clean(&self) {
-        let Ok(mut all) = files(&self.dir) else {
+    /// The files that are too old or too many go, never `current`, the one being written.
+    fn clean(&self, current: &Path) {
+        let Ok(all) = files(&self.dir) else {
             return;
         };
-        all.pop();
         let oldest = Timestamp::now()
             .checked_sub(self.limits.max_age)
             .unwrap_or(Timestamp::UNIX_EPOCH)
@@ -305,21 +344,15 @@ impl Writer {
             .to_string();
         // The one being written may become that big.
         let mut total = self.limits.file_bytes;
-        for (path, size) in all.into_iter().rev() {
-            total += size;
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if (total > self.limits.total_bytes || name < oldest.as_str())
-                && let Err(e) = std::fs::remove_file(&path)
+        for part in all.into_iter().rev().filter(|part| part.path != current) {
+            total += part.size;
+            if (total > self.limits.total_bytes || part.day < oldest)
+                && let Err(e) = std::fs::remove_file(&part.path)
             {
-                tracing::debug!(path = %path.display(), error = %e, "removing an old trace");
+                tracing::debug!(path = %part.path.display(), error = %e, "removing an old trace");
             }
         }
     }
-}
-
-fn part_of(name: &str, day: &str) -> Option<u32> {
-    let rest = name.strip_prefix(day)?.strip_prefix('.')?;
-    rest.strip_suffix(".jsonl")?.parse().ok()
 }
 
 fn push(text: &mut Vec<u8>, line: &Line) {
@@ -343,7 +376,7 @@ mod tests {
     }
 
     fn sizes(dir: &Path) -> Vec<u64> {
-        files(dir).unwrap().into_iter().map(|(_, s)| s).collect()
+        files(dir).unwrap().into_iter().map(|p| p.size).collect()
     }
 
     #[test]
@@ -382,22 +415,89 @@ mod tests {
     fn the_disk_they_take_is_bounded() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("2020-01-01.001.jsonl"), "{}\n").unwrap();
-        std::fs::write(dir.path().join("mine.txt"), "kept").unwrap();
+        let others = [
+            "mine.txt",
+            "1-export.jsonl",
+            "2020-01-01.jsonl",
+            "2020-01-01.1.jsonl",
+        ];
+        for name in others {
+            std::fs::write(dir.path().join(name), "kept").unwrap();
+        }
         let limits = Limits {
             file_bytes: 1000,
             total_bytes: 4000,
             ..Limits::default()
         };
         let tracer = Tracer::open(dir.path(), limits).unwrap();
-        for _ in 0..200 {
-            tracer.write(|| service("1"));
+        for _ in 0..20 {
+            for _ in 0..30 {
+                tracer.write(|| service("1"));
+            }
+            tracer.write(|| service(&"x".repeat(2000)));
             tracer.flush();
+            let sizes = sizes(dir.path());
+            assert!(sizes.iter().all(|size| *size <= 1000), "{sizes:?}");
+            assert!(sizes.iter().sum::<u64>() <= 4000, "{sizes:?}");
         }
-        let sizes = sizes(dir.path());
-        assert!(sizes.len() > 1, "{sizes:?}");
-        assert!(sizes.iter().sum::<u64>() <= 4200, "{sizes:?}");
+        assert!(sizes(dir.path()).len() > 1);
+        let lines = read(dir.path(), None).unwrap().lines;
+        let lost = |line: &&Line| matches!(line.what, What::Lost { count: 1 });
+        assert!(lines.iter().any(|line| lost(&line)), "{lines:?}");
         assert!(!dir.path().join("2020-01-01.001.jsonl").exists());
-        assert!(dir.path().join("mine.txt").exists());
+        assert!(others.iter().all(|name| dir.path().join(name).exists()));
+    }
+
+    /// The clock went back: the file being written is not the last one.
+    #[test]
+    fn a_file_of_tomorrow_does_not_cost_the_one_being_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let tomorrow = Timestamp::now() + SignedDuration::from_hours(24);
+        let name = tomorrow.strftime("%Y-%m-%d.001.jsonl").to_string();
+        std::fs::write(dir.path().join(&name), "x".repeat(990)).unwrap();
+        let limits = Limits {
+            file_bytes: 1000,
+            total_bytes: 1500,
+            ..Limits::default()
+        };
+        let tracer = Tracer::open(dir.path(), limits).unwrap();
+        tracer.write(|| service("1"));
+        tracer.flush();
+        assert_eq!(read(dir.path(), None).unwrap().lines.len(), 1);
+        assert!(!dir.path().join(name).exists());
+    }
+
+    #[test]
+    fn what_cannot_be_written_is_said_once_it_can() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("traces");
+        let tracer = Tracer::open(&dir, Limits::default()).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+        tracer.write(|| service("1"));
+        tracer.write(|| service("2"));
+        tracer.flush();
+        std::fs::create_dir(&dir).unwrap();
+        tracer.write(|| service("3"));
+        tracer.flush();
+        let lines = read(&dir, None).unwrap().lines;
+        assert!(
+            lines.iter().any(|l| l.what == What::Lost { count: 2 }),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn a_flush_ends_when_nobody_reads_the_queue() {
+        let (orders, _unread) = sync_channel(1);
+        let tracer = Tracer(Some(Arc::new(Shared {
+            orders,
+            lost: Arc::default(),
+            limits: Limits::default(),
+        })));
+        tracer.write(|| service("1"));
+        let began = Instant::now();
+        tracer.flush();
+        assert!(began.elapsed() < FLUSH_MAX + Duration::from_secs(1));
     }
 
     #[test]
@@ -407,7 +507,7 @@ mod tests {
         let first = open();
         first.write(|| service("1"));
         first.flush();
-        let (path, _) = files(dir.path()).unwrap().remove(0);
+        let path = files(dir.path()).unwrap().remove(0).path;
         let mut file = OpenOptions::new().append(true).open(&path).unwrap();
         file.write_all(b"{\"at\":\"2027").unwrap();
         let second = open();

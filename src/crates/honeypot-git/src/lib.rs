@@ -37,7 +37,7 @@ use tempfile::TempDir;
 pub use actions::ActionError;
 pub use changes::{CommitsSince, PathChange};
 use cmd::Git;
-pub use cmd::observe;
+pub use cmd::{Observing, observe};
 pub use error::{GitError, Result};
 pub use online::{Asked, Branch, LocalCopy, Online, Tip};
 pub use place_state::{PlaceState, place_state};

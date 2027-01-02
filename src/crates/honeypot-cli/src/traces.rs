@@ -17,12 +17,22 @@ pub(super) fn traces(layout: &DataLayout, args: &TracesArgs) -> anyhow::Result<(
     let since = Timestamp::now().checked_sub(SignedDuration::from_hours(24 * i64::from(args.days)));
     let reading = read(&layout.traces_dir(), since.ok())?;
     let mut lines = reading.lines;
+    // Before the task is chosen: nobody knows whose they were.
+    let lost = lines.iter().filter_map(|line| match line.what {
+        What::Lost { count } => Some(count),
+        _ => None,
+    });
+    let gaps = gaps(lost.sum(), reading.unread);
     if let Some(task) = &args.task {
         lines.retain(|line| line.task.as_ref().is_some_and(|id| id.contains(task)));
     }
     if args.json {
         for line in &lines {
             println!("{}", serde_json::to_string(line)?);
+        }
+        // Apart from the lines, which a program reads.
+        for gap in gaps {
+            eprintln!("{gap}");
         }
         return Ok(());
     }
@@ -38,29 +48,37 @@ pub(super) fn traces(layout: &DataLayout, args: &TracesArgs) -> anyhow::Result<(
     );
     if lines.is_empty() {
         println!("{}", t!("cli.traces.empty"));
-        return Ok(());
-    }
-    if args.timeline {
+    } else if args.timeline {
         timeline(&lines);
     } else {
         summary(&Summary::of(&lines));
     }
-    if reading.unread > 0 {
-        println!("\n{}", t!("cli.traces.unread", count = reading.unread));
+    for gap in gaps {
+        println!("\n{gap}");
     }
     Ok(())
 }
 
+/// What is missing, whatever was asked for.
+fn gaps(lost: u64, unread: usize) -> Vec<String> {
+    let mut gaps = Vec::new();
+    if lost > 0 {
+        gaps.push(t!("cli.traces.lost", count = lost));
+    }
+    if unread > 0 {
+        gaps.push(t!("cli.traces.unread", count = unread));
+    }
+    gaps
+}
+
 fn summary(sum: &Summary) {
     agents(sum);
+    models(sum);
     causes(sum);
     tools(sum);
     concierge(sum);
     upkeep(sum);
     calls(sum);
-    if sum.lost > 0 {
-        println!("\n{}", t!("cli.traces.lost", count = sum.lost));
-    }
 }
 
 fn agents(sum: &Summary) {
@@ -76,7 +94,12 @@ fn agents(sum: &Summary) {
     agents.sort_by_key(|a| std::cmp::Reverse(a.turns.ms));
     for a in agents.iter().take(ROWS) {
         let run = a.run.get(a.run.len().saturating_sub(4)..).unwrap_or("");
-        let model = a.model.as_deref().unwrap_or("-");
+        let models: Vec<&str> = a.models.iter().map(String::as_str).collect();
+        let model = if models.is_empty() {
+            "-".to_owned()
+        } else {
+            models.join("+")
+        };
         let mut row = vec![
             format!("{} …{run} {model}", a.agent),
             a.turns.turns.to_string(),
@@ -86,7 +109,12 @@ fn agents(sum: &Summary) {
             time(a.start_ms),
             a.first_ms.map_or_else(unknown, time),
         ];
-        row.extend(tokens(a.turns.tokens, a.turns.uncounted, a.turns.turns));
+        row.extend(tokens(
+            a.turns.tokens,
+            a.turns.uncounted,
+            a.turns.cache_unknown,
+            a.turns.turns,
+        ));
         row.push(bytes(a.given_bytes + a.turns.own_bytes));
         rows.push(row);
     }
@@ -109,18 +137,37 @@ fn causes(sum: &Summary) {
     let mut rows = vec![heads(&[
         "cause", "turns", "work", "read", "cached", "written", "given",
     ])];
-    let row = |name: String, turn: &TurnSum| {
-        let mut row = vec![name, turn.turns.to_string(), time(turn.ms)];
-        row.extend(tokens(turn.tokens, turn.uncounted, turn.turns));
-        row.push(bytes(turn.own_bytes));
-        row
-    };
     for (causes, turn) in &sum.causes {
-        rows.push(row(cause_names(causes.iter()), turn));
+        rows.push(turns_row(cause_names(causes.iter()), turn));
     }
-    rows.push(row(t!("cli.traces.total"), &sum.turns()));
+    rows.push(turns_row(t!("cli.traces.total"), &sum.turns()));
     table(&rows);
     println!("{}", t!("cli.traces.given_note"));
+}
+
+fn models(sum: &Summary) {
+    if sum.models.is_empty() {
+        return;
+    }
+    title("cli.traces.models");
+    let mut rows = vec![heads(&[
+        "model", "turns", "work", "read", "cached", "written", "given",
+    ])];
+    let of = |(name, turn): (&String, &TurnSum)| turns_row(name.clone(), turn);
+    rows.extend(sum.models.iter().map(of));
+    table(&rows);
+}
+
+fn turns_row(name: String, turn: &TurnSum) -> Vec<String> {
+    let mut row = vec![name, turn.turns.to_string(), time(turn.ms)];
+    row.extend(tokens(
+        turn.tokens,
+        turn.uncounted,
+        turn.cache_unknown,
+        turn.turns,
+    ));
+    row.push(bytes(turn.own_bytes));
+    row
 }
 
 fn tools(sum: &Summary) {
@@ -159,7 +206,7 @@ fn concierge(sum: &Summary) {
             time(c.ms),
             time(c.queued_ms),
         ];
-        row.extend(tokens(c.tokens, c.uncounted, c.sessions));
+        row.extend(tokens(c.tokens, c.uncounted, c.cache_unknown, c.sessions));
         row.push(bytes(c.given_bytes));
         rows.push(row);
     }
@@ -199,6 +246,9 @@ fn upkeep(sum: &Summary) {
     );
     for (why, count) in &u.no_note {
         println!("{}", t!("cli.traces.no_note", why = why, count = count));
+    }
+    if u.corrected > 0 {
+        println!("{}", t!("cli.traces.corrected", count = u.corrected));
     }
     if u.refused_lines > 0 {
         println!("{}", t!("cli.traces.refused", count = u.refused_lines));
@@ -255,10 +305,20 @@ fn timeline(lines: &[Line]) {
             ),
             What::Status { status } => ("status", word(status)),
             What::Asked { kind, .. } => ("asked", kind.clone()),
+            What::Answered {
+                withdrawn: true, ..
+            } => ("withdrawn", String::new()),
             What::Answered { .. } => ("answered", String::new()),
+            What::Prepared { failed } => ("prepared", failure(*failed)),
+            What::Corrected { .. } => ("corrected", String::new()),
             What::Session(s) => (
                 "session",
-                format!("{} {}", s.harness, s.model.as_deref().unwrap_or("-")),
+                format!(
+                    "{} {} {}",
+                    s.harness,
+                    s.model.as_deref().unwrap_or("-"),
+                    failure(s.failed)
+                ),
             ),
             What::Turn(work) => {
                 let end = work.end.as_ref().map_or_else(unknown, word);
@@ -266,6 +326,7 @@ fn timeline(lines: &[Line]) {
                 let [read, cached, written] = tokens(
                     work.tokens.unwrap_or_default(),
                     u32::from(work.tokens.is_none()),
+                    0,
                     1,
                 );
                 (
@@ -333,21 +394,32 @@ fn more(all: usize) {
     }
 }
 
+fn failure(failed: bool) -> String {
+    if failed {
+        t!("cli.traces.failure")
+    } else {
+        String::new()
+    }
+}
+
 fn unknown() -> String {
     "?".to_owned()
 }
 
 /// Read, read from a cache, written. `+?`: a part was not counted.
-fn tokens(tokens: TokenUsage, uncounted: u32, all: u32) -> [String; 3] {
+fn tokens(tokens: TokenUsage, uncounted: u32, cache_unknown: u32, all: u32) -> [String; 3] {
     if uncounted >= all {
         return [unknown(), unknown(), unknown()];
     }
-    let mark = if uncounted > 0 { "+?" } else { "" };
-    let of = |n: u64| format!("{}{mark}", short(n));
+    let of = |n: u64, missing: u32| {
+        let mark = if missing > 0 { "+?" } else { "" };
+        format!("{}{mark}", short(n))
+    };
+    let cached = tokens.cached_input_tokens;
     [
-        of(tokens.input_tokens),
-        tokens.cached_input_tokens.map_or_else(unknown, of),
-        of(tokens.output_tokens),
+        of(tokens.input_tokens, uncounted),
+        cached.map_or_else(unknown, |n| of(n, uncounted + cache_unknown)),
+        of(tokens.output_tokens, uncounted),
     ]
 }
 
@@ -413,13 +485,19 @@ mod tests {
     #[test]
     fn a_part_that_was_not_counted_is_never_told_as_zero() {
         let none = TokenUsage::default();
-        assert_eq!(tokens(none, 2, 2), ["?", "?", "?"]);
+        assert_eq!(tokens(none, 2, 0, 2), ["?", "?", "?"]);
         let some = TokenUsage {
             input_tokens: 5,
             output_tokens: 1,
             cached_input_tokens: None,
         };
-        assert_eq!(tokens(some, 1, 2), ["5+?", "?", "1+?"]);
+        assert_eq!(tokens(some, 1, 0, 2), ["5+?", "?", "1+?"]);
+        let half = TokenUsage {
+            cached_input_tokens: Some(4),
+            ..some
+        };
+        assert_eq!(tokens(half, 0, 1, 2), ["5", "4+?", "1"]);
+        assert_eq!(tokens(half, 0, 0, 2), ["5", "4", "1"]);
     }
 
     /// The keys made from names: no other test looks for them.
@@ -429,6 +507,7 @@ mod tests {
         for cause in [
             Cause::Start,
             Cause::Human,
+            Cause::Concierge,
             Cause::Answer,
             Cause::Agents,
             Cause::Reminder,
@@ -445,6 +524,9 @@ mod tests {
             "status",
             "asked",
             "answered",
+            "withdrawn",
+            "prepared",
+            "corrected",
             "session",
             "turn",
             "tool",
@@ -460,7 +542,7 @@ mod tests {
         for column in [
             "agent", "turns", "work", "tools", "queue", "start", "first", "read", "cached",
             "written", "given", "cause", "tool", "count", "time", "failed", "sent", "got", "call",
-            "mean", "max",
+            "mean", "max", "model",
         ] {
             known(format!("cli.traces.col.{column}"));
         }

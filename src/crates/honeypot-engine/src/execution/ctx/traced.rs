@@ -7,6 +7,7 @@ use super::ExecutionCtx;
 
 impl ExecutionCtx {
     /// Most events say nothing here: the cost of a turn has its own line.
+    /// The lines come once the event is in the journal.
     pub(super) fn trace_event(&self, event: &ExecutionEvent) {
         let (agent, what) = match event {
             ExecutionEvent::StatusChanged { status, .. } => (None, What::Run { status: *status }),
@@ -58,6 +59,7 @@ impl ExecutionCtx {
                 None,
                 What::Answered {
                     request: request.to_string(),
+                    withdrawn: false,
                 },
             ),
             ExecutionEvent::RequestsWithdrawn { requests, .. } => {
@@ -66,6 +68,7 @@ impl ExecutionCtx {
                         None,
                         What::Answered {
                             request: request.to_string(),
+                            withdrawn: true,
                         },
                     );
                 }

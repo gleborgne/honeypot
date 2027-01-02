@@ -88,7 +88,8 @@ honeypot traces --json                    # the lines as they are, for a script
 
 - They are in `traces/` of the data folder, apart from the journals: deleting this folder loses nothing else.
 - They take 32 MB at most and go after 14 days.
-- They hold identifiers, names, sizes and times. Never a message, a command line or a path.
+- They hold identifiers, names, sizes and times. Never a message, a command line or a path: a name that is not plain
+  (some harnesses name a tool by a sentence) is written `other`.
 - `honeypot serve --traces=false` or `HONEYPOT_TRACES=false` stops them. A release build writes none, unless
   `HONEYPOT_TRACES=true` is set before the app starts.
 

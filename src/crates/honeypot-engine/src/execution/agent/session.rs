@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use honeypot_core::{Actor, AgentOutOfCredit, ExecutionEvent, HumanAnswer, MessageDelivery};
 use honeypot_harness::{Harness, LiveSettings, MidTurn, SessionSpec};
-use honeypot_trace::Cause;
+use honeypot_trace::{Cause, SessionStart};
 
 use crate::accounts::Working;
 use crate::error::EngineError;
@@ -119,7 +119,7 @@ async fn opening_of(
                 .wait(WaitReason::Human, ctx.then_held(answers_of(waiting)))
                 .await
                 .map_err(Attempt::Failed)?;
-            run.trace.because(Cause::Answer);
+            run.trace.answered(&answers);
             Ok(Opening {
                 resume: Some(session),
                 outgoing: Outgoing::text(format!("{note}\n{}", resume_prompt(&answers)))
@@ -333,6 +333,13 @@ async fn play_session(
     let mut session = match harness.start(spec).await {
         Ok(session) => session,
         Err(e) => {
+            if let Some(start) = start {
+                let start = SessionStart {
+                    failed: true,
+                    ..start
+                };
+                traced::started(ctx, run, start, began.elapsed());
+            }
             // It took nothing: another session may.
             ctx.inbox_of(&run.id).put_back(opening.outgoing.humans);
             return Ok(Turn::End(Attempt::Failed(format!(
@@ -511,7 +518,7 @@ pub(super) async fn play_sessions(
                 tracing::info!(agent = %run.id, "agent parked until the user answers");
                 match answers_of(parked).await {
                     Ok(answers) => {
-                        run.trace.because(Cause::Answer);
+                        run.trace.answered(&answers);
                         Next::Open(Opening {
                             resume: Some(session),
                             outgoing: Outgoing::text(resume_prompt(&answers))

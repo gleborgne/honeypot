@@ -7,7 +7,8 @@ use axum::body::HttpBody as _;
 use axum::extract::{MatchedPath, Request, State};
 use axum::middleware::Next;
 use axum::response::Response;
-use honeypot_core::{BatchClosed, BatchId, TaskEvent, TaskId};
+use honeypot_core::{Actor, BatchClosed, BatchId, TaskEvent, TaskId};
+use honeypot_git::Observing;
 use honeypot_store::DataLayout;
 use honeypot_trace::{Family, Limits, Line, NoteEnd, Tracer, What};
 use jiff::Timestamp;
@@ -15,13 +16,15 @@ use jiff::Timestamp;
 use crate::core::Core;
 
 /// The service works the same without them: a folder that cannot be made only leaves them off.
-pub(crate) fn open(layout: &DataLayout) -> Tracer {
+///
+/// Git is observed as long as the second value is kept.
+pub(crate) fn open(layout: &DataLayout) -> (Tracer, Option<Observing>) {
     let dir = layout.traces_dir();
     let tracer = match Tracer::open(&dir, Limits::default()) {
         Ok(tracer) => tracer,
         Err(e) => {
             tracing::warn!(dir = %dir.display(), error = %e, "no performance traces");
-            return Tracer::off();
+            return (Tracer::off(), None);
         }
     };
     tracing::info!(dir = %dir.display(), "writing performance traces");
@@ -32,8 +35,8 @@ pub(crate) fn open(layout: &DataLayout) -> Tracer {
         })
     });
     let git = tracer.clone();
-    honeypot_git::observe(move |name, took| git.call(Family::Git, name, took, 0));
-    tracer
+    let observing = honeypot_git::observe(move |name, took| git.call(Family::Git, name, took, 0));
+    (tracer, Some(observing))
 }
 
 /// Each call of the API, by its route: never by its address, which holds ids.
@@ -65,7 +68,7 @@ pub(crate) fn task_event(tracer: &Tracer, task: &TaskId, event: &TaskEvent) {
             execution,
             ..
         } => (
-            execution.as_ref(),
+            execution.as_ref().map(ToString::to_string),
             What::Document {
                 name: document.clone(),
                 kind: *kind,
@@ -81,17 +84,24 @@ pub(crate) fn task_event(tracer: &Tracer, task: &TaskId, event: &TaskEvent) {
                 blocks: count(edition.blocks.len()),
             },
         ),
+        TaskEvent::BatchNoted(noted) if noted.by == Actor::Human => (
+            Some(noted.batch.execution().to_string()),
+            What::Corrected {
+                batch: noted.batch.to_string(),
+            },
+        ),
         _ => return,
     };
     tracer.write(|| {
         let mut line = Line::now(what).task(task.as_str());
-        line.run = run.map(ToString::to_string);
+        line.run = run;
         line
     });
 }
 
-/// `took`: reading the journals and Git.
-pub(crate) fn batch(tracer: &Tracer, task: &TaskId, batch: &BatchClosed, took: Duration) {
+/// The batch is in the journal. `took`: reading the journals and Git, for the first of those found
+/// together.
+pub(crate) fn batch(tracer: &Tracer, task: &TaskId, batch: &BatchClosed, took: Option<Duration>) {
     tracer.write(|| {
         let what = What::Batch {
             batch: batch.batch.to_string(),
@@ -101,9 +111,12 @@ pub(crate) fn batch(tracer: &Tracer, task: &TaskId, batch: &BatchClosed, took: D
             agents: count(batch.facts.agents.len()),
             documents: count(batch.facts.documents.len()),
         };
-        Line::now(what)
-            .took(took)
-            .task(task.as_str())
+        let line = Line::now(what);
+        let line = match took {
+            Some(took) => line.took(took),
+            None => line,
+        };
+        line.task(task.as_str())
             .run(batch.batch.execution().to_string())
     });
 }
