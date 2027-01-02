@@ -207,6 +207,19 @@ describe('a message whose answer is lost', () => {
     expect(box.value).toBe('hello');
   });
 
+  it('keeps its key when the person sends it again, and takes a new one once changed', async () => {
+    const unsure = refusal(409, 'not_confirmed', 'Not confirmed.');
+    const { box, keys } = await write([unsure, unsure, unsure, unsure, unsure, unsure]);
+    fireEvent.click(await screen.findByRole('button', { name: strings.en['common.retry']! }));
+    await waitFor(() => expect(keys()).toHaveLength(6));
+    expect(new Set(keys()).size).toBe(1);
+    await screen.findByRole('alert');
+    fireEvent.change(box, { target: { value: 'hello you' } });
+    fireEvent.submit(box.closest('form')!);
+    await waitFor(() => expect(keys()).toHaveLength(7));
+    expect(keys()[6]).not.toBe(keys()[0]);
+  });
+
   it('is not sent again when the PC refuses it', async () => {
     const { keys } = await write([refusal(409, 'nobody_to_write_to', 'Nobody.')]);
     await screen.findByRole('alert');

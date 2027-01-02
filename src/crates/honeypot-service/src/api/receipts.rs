@@ -12,7 +12,6 @@ use honeypot_core::{
     AgentRef, Attachment, ChatId, EventEnvelope, ExecutionEvent, ExecutionId, HumanAnswer,
     MessageDelivery, ProjectId, RequestId, TaskEvent, TaskId,
 };
-use honeypot_engine::chat::CHAT_AGENT;
 use honeypot_engine::messages::{self, Sending};
 use honeypot_harness::{ImageInput, UserMessage};
 
@@ -147,7 +146,7 @@ impl Before {
         let Some(mut before) = Self::among(&events, id, folder) else {
             return Ok(None);
         };
-        before.unread = runs.is_none() && (before.unread || nothing_since(&events, id));
+        before.unread = runs.is_none() && messages::waits_in_chat(&events, id);
         Ok(Some(before))
     }
 
@@ -260,17 +259,6 @@ fn asker<'a>(events: &'a [EventEnvelope<ExecutionEvent>], asked: &RequestId) -> 
         }
         _ => None,
     })
-}
-
-/// The service stopped right after it wrote the message of a chat: nobody had it.
-fn nothing_since(events: &[EventEnvelope<ExecutionEvent>], id: &str) -> bool {
-    let after = (events.iter())
-        .skip_while(|e| sent_in_run(&e.event) != Some(id))
-        .skip(1);
-    let mut others = after.filter(
-        |e| !matches!(&e.event, ExecutionEvent::HumanMessage { agent, .. } if agent == CHAT_AGENT),
-    );
-    others.next().is_none()
 }
 
 /// A picture whose file is gone is known by its size.

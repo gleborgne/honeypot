@@ -60,6 +60,17 @@ fn the_real_message_may_come_before_the_answer() {
 }
 
 #[test]
+fn nothing_is_kept_of_a_message_shown_before_its_answer() {
+    let mut outbox = Outbox::default();
+    let (sent, _turn) = outbox.leave(task(), message("Hello"), ());
+    let id = sent.id.unwrap();
+    outbox.settle(&task(), &ids(&[&id]), Instant::now());
+    assert!(!outbox.is_empty(), "the answer may still be a refusal");
+    outbox.taken(&id);
+    assert!(outbox.is_empty());
+}
+
+#[test]
 fn a_refused_message_gives_its_words_back_and_keeps_its_id() {
     let mut outbox = Outbox::default();
     let (sent, _turn) = outbox.leave(task(), message("Hello"), ());

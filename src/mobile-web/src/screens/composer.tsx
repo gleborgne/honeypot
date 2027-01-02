@@ -35,6 +35,8 @@ export function Composer({ scope, label, images, send, field, sent }: {
       store,
       (key, message, pictures) => send({ key, text: message, images: pictures }),
       (cause) => failure(words, cause, true),
+      undefined,
+      true,
     );
     // What failed may have arrived, in whole or in part: the conversation says.
     refresh();

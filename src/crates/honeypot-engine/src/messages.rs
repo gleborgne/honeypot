@@ -70,6 +70,11 @@ pub fn waits(events: &[EventEnvelope<ExecutionEvent>], agent: &str, id: &str) ->
     Sent::of(events, agent).waits(id)
 }
 
+/// The same for the agent of a chat.
+pub fn waits_in_chat(events: &[EventEnvelope<ExecutionEvent>], id: &str) -> bool {
+    Sent::in_chat(events).waits(id)
+}
+
 /// What [`crate::Engine::send_message`] reports.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SentMessage {

@@ -130,11 +130,15 @@ impl<W> Outbox<W> {
 
     /// The service has it: it stays until the conversation shows it.
     pub fn taken(&mut self, id: &str) {
-        if let Some(leaving) = self.leaving.iter_mut().find(|l| l.id() == id)
-            && leaving.stage == Stage::Sending
-        {
-            leaving.stage = Stage::Taken(Instant::now());
-        }
+        self.leaving.retain_mut(|leaving| {
+            if leaving.id() != id {
+                return true;
+            }
+            if leaving.stage == Stage::Sending {
+                leaving.stage = Stage::Taken(Instant::now());
+            }
+            leaving.stage != Stage::Shown
+        });
     }
 
     /// Refused, or no answer came. `false`: the conversation shows it, so it went through.

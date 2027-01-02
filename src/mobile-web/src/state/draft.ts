@@ -93,13 +93,15 @@ export async function addPictures(store: Store<Draft>, ready: Promise<Picture>[]
 
 /**
  * Sends the draft once. `undefined` when it did not go: the draft is then as it was, with the
- * reason in `error`.
+ * reason in `error`. `lasting`: the PC knows the key even after a restart, so the same content goes
+ * again under the same key, whatever became of the first try.
  */
 export async function submit<T>(
   store: Store<Draft>,
   post: (key: string, text: string, images: ImageBody[]) => Promise<T>,
   wording: (error: Error) => string,
   asked: () => string = () => '',
+  lasting = false,
 ): Promise<{ value: T } | undefined> {
   const before = store.get();
   if (before.sending || before.pending > 0) return undefined;
@@ -131,14 +133,15 @@ export async function submit<T>(
     const partly = code === 'partly_sent';
     // The PC had this key with something else, what it was about is no more, or it answers that it
     // cannot tell (and would say so again for this key): it is spent.
-    const spent = partly || code === 'key_reused' || code === 'recipe_changed' || code === 'not_confirmed';
+    const unsure = code === 'not_confirmed';
+    const spent = partly || code === 'key_reused' || code === 'recipe_changed' || (unsure && !lasting);
     store.set({
       ...now,
       images: partly ? [] : now.images,
       sending: false,
       error: wording(error as Error),
       key: spent ? null : key,
-      uncertain: error instanceof Unreachable ? asked() : null,
+      uncertain: error instanceof Unreachable || (unsure && lasting) ? asked() : null,
     });
     return undefined;
   }

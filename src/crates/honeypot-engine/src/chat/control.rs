@@ -76,7 +76,7 @@ impl Engine {
             project,
             chat,
             log,
-            sent: Sent::of(&events, CHAT_AGENT),
+            sent: Sent::in_chat(&events),
             settings: projection::agent_settings(&events, CHAT_AGENT),
             accounts: AccountsInUse::of(&events),
         })

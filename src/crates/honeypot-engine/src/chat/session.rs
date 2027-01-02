@@ -97,7 +97,7 @@ pub(super) async fn start_chat(
     };
     let inbox = Mailbox::new(CHAT_AGENT);
     // They go after the next message, or when the human sends them.
-    let waiting = Sent::of(&existing, CHAT_AGENT).unread(&attachments);
+    let waiting = Sent::in_chat(&existing).unread(&attachments);
     inbox.put_back(
         waiting
             .into_iter()

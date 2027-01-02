@@ -39,7 +39,6 @@ struct Shown {
 
 pub(crate) struct Views {
     routes: Router,
-    phone: Phone,
     device: MobileDevice,
     shown: Vec<Shown>,
 }
@@ -48,7 +47,6 @@ impl Views {
     pub fn new(phone: &Phone, device: &MobileDevice) -> Self {
         Self {
             routes: routes::private(phone).with_state(phone.clone()),
-            phone: phone.clone(),
             device: device.clone(),
             shown: Vec::new(),
         }
@@ -125,10 +123,6 @@ impl Views {
             };
             self.shown[at].travels = Some(sent);
             messages.push(message);
-        }
-        // Working them out took time.
-        if !self.phone.gateway.0.devices.contains(&self.device.id) {
-            messages.clear();
         }
         messages
     }

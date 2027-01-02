@@ -5,6 +5,7 @@ use std::path::Path;
 use honeypot_core::{Actor, Attachment, EventEnvelope, ExecutionEvent, MessageDelivery};
 use honeypot_harness::UserMessage;
 
+use crate::chat::CHAT_AGENT;
 use crate::mailbox::InboxMessage;
 use crate::messages::load_images;
 
@@ -60,6 +61,38 @@ impl Sent {
                 }
                 _ => {}
             }
+        }
+        sent
+    }
+
+    /// The same in the journal of a chat, with what the service wrote right before it stopped: the
+    /// agent never had it, even when a new session started since.
+    pub fn in_chat(events: &[EventEnvelope<ExecutionEvent>]) -> Self {
+        let mut sent = Self::of(events, CHAT_AGENT);
+        // Nothing came after the first ones, only a new session after the others.
+        let (mut last, mut cut) = (Vec::new(), Vec::new());
+        for env in events {
+            match &env.event {
+                ExecutionEvent::HumanMessage { id, delivery, .. } => {
+                    if *delivery == MessageDelivery::Immediate {
+                        last.push(id);
+                    }
+                }
+                ExecutionEvent::HumanMessageDelivered { message, .. } => {
+                    last.retain(|id| *id != message);
+                    cut.retain(|id| *id != message);
+                }
+                ExecutionEvent::AgentSessionStarted { .. } => cut.append(&mut last),
+                // What waited goes at the end of a turn.
+                ExecutionEvent::AgentTurnCompleted { .. } => {
+                    last.clear();
+                    cut.clear();
+                }
+                _ => last.clear(),
+            }
+        }
+        for id in cut.into_iter().chain(last) {
+            sent.find(id, |m| m.unread = true);
         }
         sent
     }

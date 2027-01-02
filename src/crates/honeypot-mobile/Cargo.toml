@@ -12,6 +12,7 @@ async-trait.workspace = true
 axum.workspace = true
 base64.workspace = true
 flate2.workspace = true
+futures-util.workspace = true
 honeypot-api.workspace = true
 honeypot-client.workspace = true
 honeypot-config.workspace = true
@@ -39,7 +40,6 @@ ureq.workspace = true
 
 [dev-dependencies]
 anyhow.workspace = true
-futures-util.workspace = true
 # Its demo data, for the tests and the example.
 honeypot-client = { workspace = true, features = ["mock"] }
 reqwest.workspace = true

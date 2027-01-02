@@ -307,3 +307,44 @@ async fn a_chat_takes_a_message_once() {
     assert_eq!(written(&journal(&silent)), one(KEY, "Anybody?"));
     service.shutdown();
 }
+
+/// The phone sends its message again only after the person wrote another one from the PC.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_message_cut_before_its_agent_is_not_lost_when_another_one_opens_the_chat() {
+    let env = Env::no_repo();
+    let service = env.start();
+    service.new_task("Add the project").await;
+    let chats = format!("/projects/{PROJECT}/chats");
+    let chat = service.post(&chats, json!({ "harness": "fake" })).await;
+    let chat = chat["id"].as_str().unwrap().to_owned();
+    let journal = (env.layout).chat_events(&PROJECT.into(), &ChatId::from(chat.as_str()));
+    service.crash();
+    left_by_a_crash(
+        &journal,
+        ("chat", "chat"),
+        (KEY, "First"),
+        Vec::new(),
+        MessageDelivery::Immediate,
+    );
+
+    let service = env.start();
+    let path = format!("/chats/{chat}/messages");
+    service.post(&path, json!({ "text": "Second" })).await;
+    let again = service.post(&path, json!({ "text": "First", "id": KEY }));
+    assert_eq!(again.await["id"], KEY);
+    let given = || {
+        let all = events(&journal);
+        let delivered = all.iter().filter(|e| {
+            matches!(&e.event, ExecutionEvent::HumanMessageDelivered { message, .. } if message == KEY)
+        });
+        delivered.count()
+    };
+    wait_for("the first message at the agent", || async {
+        (given() > 0).then_some(())
+    })
+    .await;
+    service.post(&path, json!({ "text": "Third" })).await;
+    assert_eq!(given(), 1);
+    assert_eq!(written(&journal).len(), 3);
+    service.shutdown();
+}

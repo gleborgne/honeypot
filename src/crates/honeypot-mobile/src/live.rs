@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::extract::ws::{Message, WebSocket};
+use futures_util::{Sink, SinkExt as _};
 use honeypot_api::changes::Topic;
 use honeypot_client::ServiceEvent;
 use honeypot_core::mobile::MobileDevice;
@@ -55,6 +56,8 @@ pub(crate) struct Scope {
     tasks: Vec<String>,
     /// The tasks, or a free chat (`None`), whose agent only finished a paragraph.
     typed: Vec<Option<String>>,
+    /// What is new for the person changed: only the Board says it.
+    visit: bool,
 }
 
 impl Scope {
@@ -67,11 +70,11 @@ impl Scope {
 
     /// Whether a phone that shows this task, or the others (`None`), reads again.
     fn concerns(&self, task: Option<&String>) -> bool {
-        self.all || task.is_none_or(|id| self.tasks.contains(id))
-    }
-
-    fn is_empty(&self) -> bool {
-        !self.all && self.tasks.is_empty()
+        self.all
+            || match task {
+                Some(id) => self.tasks.contains(id),
+                None => self.visit || !self.tasks.is_empty(),
+            }
     }
 
     fn types(&self, task: Option<&String>) -> bool {
@@ -113,14 +116,15 @@ enum Heard {
 
 /// Follows the events of the service on a thread of its own, for as long as the gateway lives.
 pub(crate) fn follow(gateway: &Arc<Inner>) {
+    // Before the thread starts: a phone may come, and something change, before it does.
+    let mut first = gateway.client().map(|client| client.subscribe());
     let gateway = Arc::downgrade(gateway);
     let started = std::thread::Builder::new()
         .name("phone-events".into())
         .spawn(move || {
             loop {
-                let Some(events) =
-                    (gateway.upgrade()).and_then(|gateway| Some(gateway.client()?.subscribe()))
-                else {
+                let again = || Some(gateway.upgrade()?.client()?.subscribe());
+                let Some(events) = first.take().or_else(again) else {
                     return;
                 };
                 let mut told = None;
@@ -162,6 +166,7 @@ fn batch(events: impl Iterator<Item = ServiceEvent>) -> Signal {
             // The page of a task tells it was opened: reading it again for that would be for
             // nothing. Any other change without a task may concern it.
             if change.topics == [Topic::Visit] {
+                scope.visit = true;
                 continue;
             }
             return Signal::Changed(Scope::all());
@@ -238,8 +243,9 @@ async fn listen(
         typed: false,
     };
     let mut told: Option<tokio::time::Instant> = None;
+    let is_known = || gateway.0.devices.contains(&device.id);
     // The phone was checked before the subscription: a revocation in between was not heard.
-    let mut known = gateway.0.devices.contains(&device.id);
+    let mut known = is_known();
     let mut ping = tokio::time::interval(PING);
     ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
     while known {
@@ -250,7 +256,7 @@ async fn listen(
                     // The page of a chat shows nothing of the tasks.
                     let concerned = match views.show_only_a_chat() {
                         true => scope.all,
-                        false => !scope.is_empty() && scope.concerns(task.as_ref()),
+                        false => scope.concerns(task.as_ref()),
                     };
                     if concerned {
                         // A phone that follows every task waits a bit.
@@ -267,7 +273,7 @@ async fn listen(
                 Ok(Signal::Revoked(_)) => continue,
                 // Some were missed, a revocation maybe.
                 Err(RecvError::Lagged(_)) => {
-                    known = gateway.0.devices.contains(&device.id);
+                    known = is_known();
                     due.change = Some(now());
                     continue;
                 }
@@ -275,20 +281,25 @@ async fn listen(
             },
             () = std::future::ready(()), if due.typed => {
                 due.typed = false;
-                for message in views.changed(true).await {
-                    if !say(&mut socket, &message).await {
-                        return;
-                    }
+                let changes = views.changed(true).await;
+                match tell(&mut socket, changes, &is_known).await {
+                    Told::All => {}
+                    Told::Revoked => known = false,
+                    Told::Gone => return,
                 }
                 continue;
             }
             () = tokio::time::sleep_until(due.change.unwrap_or_else(now)), if due.change.is_some() => {
                 due = Due::default();
                 told = Some(now());
-                for message in views.changed(false).await {
-                    if !say(&mut socket, &message).await {
-                        return;
+                let changes = views.changed(false).await;
+                match tell(&mut socket, changes, &is_known).await {
+                    Told::All => {}
+                    Told::Revoked => {
+                        known = false;
+                        continue;
                     }
+                    Told::Gone => return,
                 }
                 revision = revision.wrapping_add(1);
                 match task.is_some() || !views.is_empty() {
@@ -320,7 +331,6 @@ async fn listen(
             },
             () = closed(&mut closing) => return close(socket).await,
         };
-        // It may have been revoked while its views were worked out.
         if !say(&mut socket, &message).await {
             return;
         }
@@ -340,7 +350,37 @@ async fn close(mut socket: WebSocket) {
     .await;
 }
 
-async fn say(socket: &mut WebSocket, message: &LiveMessage) -> bool {
+/// How the changes of the views were sent.
+#[derive(Debug, PartialEq)]
+enum Told {
+    All,
+    Revoked,
+    /// It takes nothing any more.
+    Gone,
+}
+
+/// Sends what changed in the views. Each one may take seconds on a slow network, and the phone may
+/// be revoked meanwhile: what is left is not for it.
+async fn tell(
+    socket: &mut (impl Sink<Message> + Unpin),
+    changes: Vec<LiveMessage>,
+    is_known: &impl Fn() -> bool,
+) -> Told {
+    for message in changes {
+        if !is_known() {
+            return Told::Revoked;
+        }
+        if !say(socket, &message).await {
+            return Told::Gone;
+        }
+    }
+    match is_known() {
+        true => Told::All,
+        false => Told::Revoked,
+    }
+}
+
+async fn say(socket: &mut (impl Sink<Message> + Unpin), message: &LiveMessage) -> bool {
     let Ok(text) = serde_json::to_string(message) else {
         return false;
     };
@@ -389,9 +429,23 @@ mod tests {
         let typed = ServiceEvent::Touched(Change::in_task("a".into(), &[Topic::Typed]));
         let scope = changed(typed);
         assert!(scope.types(Some(&a)) && !scope.types(Some(&b)) && !scope.types(None));
-        assert!(scope.is_empty() && !scope.concerns(Some(&a)));
+        assert!(!scope.concerns(None) && !scope.concerns(Some(&a)));
         let chat = changed(ServiceEvent::Touched(Change::of(&[Topic::Typed])));
         assert!(chat.types(None) && !chat.types(Some(&a)) && !chat.all);
+    }
+
+    #[tokio::test]
+    async fn a_phone_revoked_between_two_changes_gets_no_other_one() {
+        let stale = |path: &str| LiveMessage::Stale { path: path.into() };
+        let sent = std::cell::RefCell::new(Vec::new());
+        let mut socket = Box::pin(futures_util::sink::unfold((), |(), message: Message| {
+            sent.borrow_mut().push(message);
+            std::future::ready(Ok::<_, ()>(()))
+        }));
+        let known = || sent.borrow().is_empty();
+        let changes = vec![stale("/api/board"), stale("/api/chats/c1")];
+        assert_eq!(tell(&mut socket, changes, &known).await, Told::Revoked);
+        assert_eq!(sent.borrow().len(), 1);
     }
 
     #[test]
