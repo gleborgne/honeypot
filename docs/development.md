@@ -50,6 +50,7 @@ default members: a plain `cargo build` or `cargo test` leaves them out.
 | `honeypot-core` | Domain types: identifiers, statuses, events. UI-independent. |
 | `honeypot-i18n` | Shared translation catalogue (English + French) and locale handling. |
 | `honeypot-store` | Append-only JSONL journals (`fsync`), data folder layout. |
+| `honeypot-trace` | Performance traces: their lines, their bounded files, their summary. |
 | `honeypot-config` | YAML of agents / orchestrations / projects, `validate`, JSON schemas. |
 | `honeypot-git` | Git plumbing: checkpoints, worktrees, branches (through the git CLI). |
 | `honeypot-process` | Supervised child processes: no orphan process. |
@@ -72,6 +73,28 @@ The page of the phones is in [`src/mobile-web/`](../src/mobile-web/) (TypeScript
 [how it is built](MOBILE-BUILD.md).
 
 See also the [generated schemas](../src/schemas/) and [example configuration](../src/examples/root/).
+
+## Measure a run
+
+A debug build writes performance traces while the tasks run: what started each turn and how long it took, the wait
+for a slot, the time in tools, the tokens, the size of what HoneyPot adds to the prompts, how late the logbook and
+the notes follow the work, and the cost of the Git commands, the journals and the API routes.
+
+```sh
+honeypot traces                           # the sums of the last days
+honeypot traces --task <task> --timeline  # one task, in the order things happened
+honeypot traces --json                    # the lines as they are, for a script
+```
+
+- They are in `traces/` of the data folder, apart from the journals: deleting this folder loses nothing else.
+- They take 32 MB at most and go after 14 days.
+- They hold identifiers, names, sizes and times. Never a message, a command line or a path: a name that is not plain
+  (some harnesses name a tool by a sentence) is written `other`.
+- `honeypot serve --traces=false` or `HONEYPOT_TRACES=false` stops them. A release build writes none, unless
+  `HONEYPOT_TRACES=true` is set before the app starts.
+
+To measure something new, add a variant to `What` in `honeypot-trace/src/line.rs`, and write it with
+`tracer.write(|| …)`: the line is not even made when the traces are off.
 
 ## Run the checks
 

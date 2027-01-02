@@ -11,6 +11,7 @@
 //!     snapshots/
 //!   sessions/                  ephemeral session directories of the free chats
 //!   concierge/
+//!   traces/                    performance traces of the debug mode: may be deleted at any time
 //! ```
 //!
 //! This folder is **never** the root folder (risk of corruption under OneDrive).
@@ -176,6 +177,11 @@ impl DataLayout {
     /// Ephemeral session folders of the concierge's wake-ups (removed afterwards).
     pub fn concierge_sessions(&self) -> PathBuf {
         self.concierge_dir().join("sessions")
+    }
+
+    /// What each operation took, in the debug mode (`honeypot-trace`). The app never reads it.
+    pub fn traces_dir(&self) -> PathBuf {
+        self.root.join("traces")
     }
 
     /// The visual themes imported in the app, one YAML file each.

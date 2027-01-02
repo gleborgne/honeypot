@@ -124,6 +124,8 @@ pub struct ServiceConfig {
     pub limits_every: Duration,
     /// How often the sites are asked about the open pull requests.
     pub pulls_every: Duration,
+    /// Writes the performance traces (`honeypot-trace`): the debug mode.
+    pub traces: bool,
 }
 
 /// A source of the current time. The system clock, except in tests that need time to
@@ -183,6 +185,7 @@ impl ServiceConfig {
             mobile: MobileSetup::default(),
             limits_every: Duration::from_secs(10 * 60),
             pulls_every: Duration::from_secs(3 * 60),
+            traces: false,
         }
     }
 }

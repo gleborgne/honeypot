@@ -95,6 +95,19 @@ pub enum SmallJob {
     PullRequest,
 }
 
+impl SmallJob {
+    /// As the journal writes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Note => "note",
+            Self::Since => "since",
+            Self::Versions => "versions",
+            Self::Points => "points",
+            Self::PullRequest => "pull_request",
+        }
+    }
+}
+
 /// The tokens of one session, as its harness counts them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WakeTokens {

@@ -2,7 +2,7 @@
 //!
 //! Clap help text stays in English; everything printed at run time goes through
 //! `honeypot-i18n` (language: `--lang`, then `HONEYPOT_LANG`, then the system locale).
-//! Except for `serve`, `init`, `validate`, `schema`, `paths` and `apply-update`, every command is a client of
+//! Except for `serve`, `init`, `validate`, `schema`, `paths`, `traces` and `apply-update`, every command is a client of
 //! the local service (`honeypot serve`).
 
 mod args;
@@ -16,6 +16,7 @@ mod status;
 mod task_close;
 mod task_show;
 mod tasks;
+mod traces;
 mod watch;
 
 use std::path::PathBuf;
@@ -104,8 +105,13 @@ async fn main() -> anyhow::Result<ExitCode> {
             })
         }
         Command::Init { path } => init(&layout_of(cli.data_dir)?, &path),
-        Command::Serve { root, fake } => {
-            serve(layout_of(cli.data_dir)?, cli.port, root, fake).await?;
+        Command::Traces(args) => {
+            traces::traces(&layout_of(cli.data_dir)?, &args)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Serve { root, fake, traces } => {
+            let traces = traces.unwrap_or(cfg!(debug_assertions));
+            serve(layout_of(cli.data_dir)?, cli.port, root, fake, traces).await?;
             Ok(ExitCode::SUCCESS)
         }
         command => {
@@ -164,6 +170,7 @@ async fn run_client_command(client: &Client, command: Command) -> anyhow::Result
         | Command::Paths
         | Command::ApplyUpdate { .. }
         | Command::Init { .. }
+        | Command::Traces(_)
         | Command::Serve { .. } => Ok(()),
     }
 }

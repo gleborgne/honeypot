@@ -3976,12 +3976,16 @@ dependencies = [
  "clap",
  "futures-util",
  "honeypot-config",
+ "honeypot-core",
  "honeypot-i18n",
  "honeypot-mobile",
  "honeypot-service",
  "honeypot-store",
+ "honeypot-trace",
  "honeypot-update",
+ "jiff",
  "reqwest",
+ "serde",
  "serde_json",
  "tokio",
  "tokio-tungstenite 0.28.0",
@@ -4111,6 +4115,7 @@ dependencies = [
  "honeypot-process",
  "honeypot-scheduler",
  "honeypot-store",
+ "honeypot-trace",
  "honeypot-workspace",
  "jiff",
  "reqwest",
@@ -4296,6 +4301,7 @@ dependencies = [
  "honeypot-mobile",
  "honeypot-process",
  "honeypot-store",
+ "honeypot-trace",
  "honeypot-workspace",
  "if-addrs",
  "jiff",
@@ -4350,6 +4356,18 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "honeypot-trace"
+version = "0.2.0-beta.2"
+dependencies = [
+ "honeypot-core",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]

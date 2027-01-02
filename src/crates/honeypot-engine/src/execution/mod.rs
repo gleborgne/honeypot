@@ -27,6 +27,7 @@ use std::sync::Arc;
 
 use honeypot_mcp::{McpServer, SessionRegistry};
 use honeypot_store::DataLayout;
+use honeypot_trace::Tracer;
 use tokio::sync::broadcast;
 
 use crate::actions::{GitHost, UnconfiguredGitHost};
@@ -74,6 +75,8 @@ pub struct EngineConfig {
     /// Address the internal MCP server binds (`127.0.0.1:0` for any free port).
     /// `None`: no server; harnesses then only reach the tools when bridged.
     pub mcp: Option<SocketAddr>,
+    /// Performance traces, off by default.
+    pub tracer: Tracer,
 }
 
 /// Agents of one task working at once; the others wait their turn.
@@ -100,6 +103,7 @@ impl EngineConfig {
             ),
             git_host: Arc::new(UnconfiguredGitHost),
             mcp: None,
+            tracer: Tracer::off(),
         }
     }
 
@@ -113,6 +117,11 @@ impl EngineConfig {
 
     pub fn with_scheduler(mut self, scheduler: SchedulerHandle) -> Self {
         self.scheduler = scheduler;
+        self
+    }
+
+    pub fn with_tracer(mut self, tracer: Tracer) -> Self {
+        self.tracer = tracer;
         self
     }
 
@@ -179,6 +188,7 @@ impl Engine {
             scheduler: config.scheduler,
             check_locks: CheckLocks::new(),
             git_host: config.git_host,
+            tracer: config.tracer,
             events,
             quota: QuotaBoard::default(),
             sign_in: Default::default(),

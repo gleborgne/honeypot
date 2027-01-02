@@ -389,7 +389,7 @@ fn revive(
         restart: None,
         heard: AtomicBool::new(false),
         epilogue: true,
-        trace: Trace::default(),
+        trace: Trace::asked(ctx, 0),
     };
     let session = saved.session.clone().filter(|_| same_place);
     lock(&run.trace.account).clone_from(&saved.account);

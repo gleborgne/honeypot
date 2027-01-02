@@ -19,7 +19,7 @@ use crate::execution::review::NO_VERDICT;
 use crate::execution::team::{Crew, Ending, Needs, Team};
 
 use super::outputs::{adopt_bare_outputs, missing_outputs};
-use super::prompt::build_prompt;
+use super::prompt::{build_prompt, feedback_bytes};
 use super::{AgentOutcome, AgentRun, Reminder, Trace, run_with_fallback};
 
 /// Why agents are stopped with the one that created them.
@@ -114,7 +114,7 @@ pub(crate) async fn agent_step(
         restart: None,
         heard: AtomicBool::new(false),
         epilogue: false,
-        trace: Trace::default(),
+        trace: Trace::asked(ctx, feedback_bytes(scope, &inputs)),
     };
     if let Some(interrupted) = &interrupted {
         restart::go_on(ctx, scope, &mut run, &crew, interrupted);
@@ -252,7 +252,7 @@ pub(crate) async fn supervised_step(
         restart: None,
         heard: AtomicBool::new(false),
         epilogue: false,
-        trace: Trace::default(),
+        trace: Trace::asked(ctx, feedback_bytes(scope, &inputs)),
     };
     if let Some(interrupted) = &interrupted {
         restart::go_on(ctx, scope, &mut run, &crew, interrupted);
@@ -336,6 +336,7 @@ pub(crate) fn run_sub_agent(
     let (crew, depth) = ctx
         .with_agent(&registered.id, |e| (Arc::clone(&e.crew), e.depth))
         .unwrap_or_default();
+    let trace = Trace::asked(&ctx, prompt.len());
     let prompt = format!("{}\n\n{}", prompt.trim_end(), hand_back::ASK);
     let mut run = AgentRun {
         workdir: registered.workdir,
@@ -359,7 +360,7 @@ pub(crate) fn run_sub_agent(
         restart,
         heard: AtomicBool::new(false),
         epilogue: false,
-        trace: Trace::default(),
+        trace,
     };
     tokio::spawn(async move {
         let outcome = planned::play_seat(&ctx, &mut run).await;

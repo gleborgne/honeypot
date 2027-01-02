@@ -21,12 +21,12 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use honeypot_config::resolve::ResolvedAgent;
-use honeypot_core::concierge::CONCIERGE_AGENT;
-use honeypot_core::{HarnessKind, LimitReport, ToolSelection};
+use honeypot_core::concierge::{CONCIERGE_AGENT, SmallJob};
+use honeypot_core::{HarnessKind, LimitReport, TaskId, ToolSelection};
 use honeypot_harness::{
     HarnessEvent, HarnessSession, PermissionDecision, SessionSpec, TokenUsage, UserMessage,
 };
@@ -34,6 +34,8 @@ use honeypot_mcp::{
     CONCIERGE_TOOLS, CallerIdentity, Role as McpRole, TASK_CONCIERGE_TOOLS, TOKEN_ENV_VAR,
     acp_mcp_server, claude_long_wait_env, claude_mcp_config,
 };
+use honeypot_trace::{Line, What};
+use jiff::Timestamp;
 use serde_json::Value;
 
 use crate::execution::Engine;
@@ -96,7 +98,12 @@ pub enum ConciergeWork {
     Task(String),
     /// A text to write from the message alone. `background`: nobody waits for it, any agent
     /// goes first.
-    Job { background: bool },
+    Job {
+        background: bool,
+        /// Its name and its task, for the performance traces.
+        job: SmallJob,
+        task: Option<TaskId>,
+    },
 }
 
 impl ConciergeRun {
@@ -119,8 +126,37 @@ impl ConciergeRun {
     fn in_background(&self) -> bool {
         matches!(
             self.work,
-            ConciergeWork::Digest | ConciergeWork::Job { background: true }
+            ConciergeWork::Digest
+                | ConciergeWork::Job {
+                    background: true,
+                    ..
+                }
         )
+    }
+
+    /// Its line in the traces, to complete with how it ends.
+    fn line(&self) -> Line {
+        let (work, task) = match &self.work {
+            ConciergeWork::Digest => ("digest", None),
+            ConciergeWork::Task(task) => ("task", Some(task.clone())),
+            ConciergeWork::Job { job, task, .. } => {
+                (job.name(), task.as_ref().map(ToString::to_string))
+            }
+        };
+        let rules = self.agent.instructions.as_ref().map_or(0, String::len);
+        let mut line = Line::now(What::Concierge {
+            wake: self.wake.clone(),
+            work: work.to_owned(),
+            harness: self.agent.harness,
+            model: self.agent.model.clone(),
+            queued_ms: 0,
+            rules_bytes: rules as u64,
+            prompt_bytes: self.prompt.len() as u64,
+            tokens: None,
+            outcome: String::new(),
+        });
+        line.task = task;
+        line
     }
 }
 
@@ -137,6 +173,18 @@ pub enum ConciergeOutcome {
     Quota,
     /// The harness could not start, failed or exited.
     HarnessError(String),
+}
+
+impl ConciergeOutcome {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Finished => "finished",
+            Self::Busy => "busy",
+            Self::Timeout => "timeout",
+            Self::Quota => "quota",
+            Self::HarnessError(_) => "harness_error",
+        }
+    }
 }
 
 /// The end of a wake-up session.
@@ -184,6 +232,40 @@ impl Engine {
 
     /// Runs one concierge wake-up to its end (see the module documentation).
     pub async fn run_concierge(&self, run: ConciergeRun) -> ConciergeEnd {
+        let tracer = &self.services.tracer;
+        let line = tracer.is_on().then(|| run.line());
+        let asked = Instant::now();
+        let mut slot = None;
+        let end = self.play_concierge(run, &mut slot).await;
+        if let Some(mut line) = line {
+            let started = slot.unwrap_or_else(Instant::now);
+            if let What::Concierge {
+                queued_ms,
+                tokens,
+                outcome,
+                ..
+            } = &mut line.what
+            {
+                let queued = started.duration_since(asked).as_millis();
+                *queued_ms = u64::try_from(queued).unwrap_or(u64::MAX);
+                *tokens = end
+                    .session
+                    .and_then(|s| s.tokens)
+                    .and_then(TokenUsage::counted);
+                end.outcome.name().clone_into(outcome);
+            }
+            line.at = Timestamp::now();
+            tracer.write(|| line.took(started.elapsed()));
+        }
+        end
+    }
+
+    /// `slot_at`: when it got its slot.
+    async fn play_concierge(
+        &self,
+        run: ConciergeRun,
+        slot_at: &mut Option<Instant>,
+    ) -> ConciergeEnd {
         let services = Arc::clone(&self.services);
         let kind = run.agent.harness;
         // It reads what others wrote: no tool may be left to it, whoever chose the harness.
@@ -223,6 +305,7 @@ impl Engine {
                 Err(_) => return ConciergeEnd::not_run(ConciergeOutcome::Busy),
             },
         };
+        *slot_at = Some(Instant::now());
         let dir = services.layout.concierge_sessions().join(&run.wake);
         if let Err(e) = std::fs::create_dir_all(&dir) {
             return ConciergeEnd::not_run(ConciergeOutcome::HarnessError(format!(
@@ -565,7 +648,11 @@ mod tests {
         let engine = Engine::try_new(EngineConfig::new(layout, harnesses)).unwrap();
         for work in [
             ConciergeWork::Digest,
-            ConciergeWork::Job { background: true },
+            ConciergeWork::Job {
+                background: true,
+                job: SmallJob::Note,
+                task: None,
+            },
         ] {
             let mut run = run(Duration::from_millis(200));
             run.agent.harness = HarnessKind::Antigravity;
@@ -632,7 +719,11 @@ turns:
         let host = Arc::new(Recorder::default());
         engine.set_concierge_host(host.clone());
         let mut job = run(Duration::from_secs(10));
-        job.work = ConciergeWork::Job { background: false };
+        job.work = ConciergeWork::Job {
+            background: false,
+            job: SmallJob::Note,
+            task: None,
+        };
         let end = engine.run_concierge(job).await;
         assert_eq!(end.outcome, ConciergeOutcome::Finished);
         assert_eq!(end.answer, "The answer.");

@@ -166,6 +166,8 @@ async fn ask<T: DeserializeOwned>(core: &Arc<Core>, ask: Ask) -> Result<T, Unava
                 max_wait: Some(max_wait),
                 work: ConciergeWork::Job {
                     background: ask.background,
+                    job: ask.job,
+                    task: ask.task.clone(),
                 },
             })
             .await;

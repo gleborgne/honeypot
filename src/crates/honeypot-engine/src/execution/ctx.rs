@@ -14,11 +14,13 @@ mod point_marks;
 mod reminders;
 mod requests;
 mod talks;
+mod traced;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use honeypot_config::ResolvedOrchestration;
 use honeypot_core::{
@@ -26,6 +28,7 @@ use honeypot_core::{
     RequestId, StepId, StepState,
 };
 use honeypot_store::{DataLayout, TaskLayout};
+use honeypot_trace::{Family, Tracer};
 use tokio::sync::{broadcast, oneshot, watch};
 use tokio::task::AbortHandle;
 
@@ -61,6 +64,7 @@ pub(crate) struct Services {
     pub scheduler: SchedulerHandle,
     pub check_locks: CheckLocks<PathBuf>,
     pub git_host: Arc<dyn GitHost>,
+    pub tracer: Tracer,
     pub events: broadcast::Sender<EngineEvent>,
     pub quota: QuotaBoard,
     /// The agents whose harness is signed out.
@@ -317,7 +321,15 @@ impl ExecutionCtx {
     }
 
     pub fn append(&self, event: ExecutionEvent) -> Result<(), EngineError> {
-        self.journal.append(event).map(|_| ())
+        let tracer = &self.services.tracer;
+        if !tracer.is_on() {
+            return self.journal.append(event).map(|_| ());
+        }
+        let began = Instant::now();
+        let written = self.journal.append(event);
+        tracer.call(Family::Journal, "run", began.elapsed(), 0);
+        self.trace_event(&written?.event);
+        Ok(())
     }
 
     pub fn set_step(

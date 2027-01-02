@@ -57,6 +57,18 @@ fn publishes(steps: &[ResolvedStep]) -> bool {
 
 /// The prompt of an agent: the task, its inputs and the outputs it must write. `crew`: the
 /// agents it may create ([`Crew::open_at`]).
+/// What the human wrote of the previous attempt.
+fn feedback(scope: &Scope, inputs: &[String]) -> Option<String> {
+    let given = inputs.iter().any(|i| i == HUMAN_FEEDBACK_MD);
+    let read = || scope.artifacts.read_to_string(HUMAN_FEEDBACK_MD).ok();
+    given.then(read).flatten()
+}
+
+/// How long it is in the prompt.
+pub(super) fn feedback_bytes(scope: &Scope, inputs: &[String]) -> usize {
+    feedback(scope, inputs).map_or(0, |text| text.trim().len())
+}
+
 pub(super) fn build_prompt(
     ctx: &ExecutionCtx,
     scope: &Scope,
@@ -115,9 +127,7 @@ pub(super) fn build_prompt(
         }
         out.push('\n');
     }
-    if inputs.iter().any(|i| i == HUMAN_FEEDBACK_MD)
-        && let Ok(feedback) = scope.artifacts.read_to_string(HUMAN_FEEDBACK_MD)
-    {
+    if let Some(feedback) = feedback(scope, inputs) {
         // Their words too, not only the file: an agent does not always open its inputs.
         out.push_str(&format!(
             "The user reviewed the previous attempt: address the feedback in human_feedback.md, \

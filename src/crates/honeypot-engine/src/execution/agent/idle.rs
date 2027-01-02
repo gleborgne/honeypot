@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use honeypot_trace::Cause;
 use tokio::time::Instant;
 
 use crate::mailbox::Mailbox;
@@ -24,9 +25,13 @@ pub(super) async fn next_turn(
     mut news: Option<String>,
     last_message: &mut Option<String>,
 ) -> Option<Outgoing> {
+    if news.is_some() {
+        run.trace.because(Cause::Agents);
+    }
     if !inbox.has_messages() && news.is_none() && !run.epilogue && !run.reminder.is_sent() {
         news = reminder_of(ctx, run, last_message.as_deref()).await;
         if news.is_some() {
+            run.trace.because(Cause::Reminder);
             run.reminder.sent(last_message.take());
         }
     }

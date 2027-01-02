@@ -2,6 +2,8 @@
 //! harness sessions play the agents by calling its tools with their session token
 //! (as Claude Code or Codex would), never through the event stream.
 
+mod traces;
+
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::pin::Pin;

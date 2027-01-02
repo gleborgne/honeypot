@@ -29,6 +29,7 @@ mod repeats;
 mod roles;
 pub mod sign_in;
 pub mod task_concierge;
+mod traced;
 mod update_hold;
 mod watch;
 
@@ -38,6 +39,7 @@ use std::sync::Arc;
 use anyhow::Context;
 use axum::{Json, Router, middleware, routing::get};
 use honeypot_store::MachineIdentity;
+use honeypot_trace::Tracer;
 use serde_json::json;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
@@ -72,6 +74,14 @@ pub fn router(state: AppState) -> Router {
         state.clone(),
         auth::require_token,
     ));
+    let api = if state.core.tracer.is_on() {
+        api.route_layer(middleware::from_fn_with_state(
+            state.core.tracer.clone(),
+            traced::request,
+        ))
+    } else {
+        api
+    };
 
     Router::new()
         .route("/health", get(health))
@@ -93,6 +103,8 @@ pub struct RunningService {
     server: JoinHandle<std::io::Result<()>>,
     /// Closes the API.
     stop_server: oneshot::Sender<()>,
+    /// The commands of Git go to the traces of this service.
+    _observing: Option<honeypot_git::Observing>,
 }
 
 impl RunningService {
@@ -121,9 +133,12 @@ impl RunningService {
         self.server.await.context("server task")??;
         tokio::join!(self.sign_in.cancel_all(), self.core.engine.shut_down());
         let core = Arc::clone(&self.core);
-        tokio::task::spawn_blocking(move || core.snapshot_all())
-            .await
-            .context("snapshot task")?;
+        tokio::task::spawn_blocking(move || {
+            core.snapshot_all();
+            core.tracer.flush();
+        })
+        .await
+        .context("snapshot task")?;
         Ok(())
     }
 }
@@ -166,6 +181,7 @@ impl Service {
             mobile,
             limits_every,
             pulls_every,
+            traces,
         } = config;
         // First of all: with its port taken, another service runs, perhaps on this data folder. Its
         // token and its phones stay as they are.
@@ -179,11 +195,17 @@ impl Service {
             .context("the data folder")?;
         let token = auth::load_or_create_token(&layout.api_token_file())
             .context("reading the API token")?;
+        let (tracer, observing) = if traces {
+            traced::open(&layout)
+        } else {
+            (Tracer::off(), None)
+        };
         let outside = core::Outside {
             logins: sign_in.logins.clone(),
             harnesses: harnesses.build()?,
             git_host,
             tickets,
+            tracer,
         };
 
         // After the port: a second service on this data folder has already given up.
@@ -289,6 +311,7 @@ impl Service {
             phones,
             server,
             stop_server,
+            _observing: observing,
         })
     }
 

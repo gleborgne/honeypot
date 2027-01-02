@@ -23,6 +23,7 @@ default-members = [
     "crates/honeypot-scheduler",
     "crates/honeypot-service",
     "crates/honeypot-store",
+    "crates/honeypot-trace",
     "crates/honeypot-update",
     "crates/honeypot-view",
     "crates/honeypot-workspace",
@@ -41,6 +42,7 @@ honeypot-core = { path = "crates/honeypot-core" }
 honeypot-api = { path = "crates/honeypot-api" }
 honeypot-config = { path = "crates/honeypot-config" }
 honeypot-store = { path = "crates/honeypot-store" }
+honeypot-trace = { path = "crates/honeypot-trace" }
 honeypot-i18n = { path = "crates/honeypot-i18n" }
 honeypot-git = { path = "crates/honeypot-git" }
 honeypot-mcp = { path = "crates/honeypot-mcp" }
