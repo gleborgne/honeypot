@@ -8,6 +8,7 @@
 pub mod changes;
 pub mod documents;
 pub mod logbook;
+pub mod patch;
 pub mod places;
 pub mod points;
 pub mod roles;

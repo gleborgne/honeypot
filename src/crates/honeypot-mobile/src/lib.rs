@@ -2,6 +2,7 @@
 //! pairing and the page. A client of the local API, like the desktop app.
 
 mod agent_review_routes;
+mod answers;
 mod caller;
 mod connections;
 mod conversation_routes;
@@ -13,6 +14,7 @@ pub mod gateway;
 mod guard;
 mod images;
 mod live;
+mod live_views;
 mod logbook_routes;
 mod once;
 pub mod page;

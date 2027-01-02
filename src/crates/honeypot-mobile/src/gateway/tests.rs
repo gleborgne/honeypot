@@ -4,11 +4,8 @@ use std::sync::Mutex;
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode, header};
-use futures_util::{SinkExt, StreamExt};
 use honeypot_client::mock::MockClient;
 use serde_json::{Value, json};
-use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tower::ServiceExt;
 
 use super::*;
@@ -20,6 +17,7 @@ mod conversations;
 mod credential;
 mod delivery;
 mod late;
+mod live;
 mod point_pictures;
 mod points;
 mod push;
@@ -430,28 +428,6 @@ async fn a_code_works_once_and_dies_after_five_wrong_tries() {
 }
 
 #[tokio::test]
-async fn unchanged_views_reuse_only_authorized_answers() {
-    let site = Site::new();
-    let cookie = site.phone("Reader").await;
-    let first = site.read("/api/tasks/t-vague", &cookie).await;
-    let tag = first.headers[header::ETAG].to_str().unwrap();
-    let request = |pass| {
-        with(
-            get(LAN, "/api/tasks/t-vague", pass),
-            header::IF_NONE_MATCH,
-            tag,
-        )
-    };
-    let same = send(&site.lan, request(&cookie)).await;
-    assert_eq!(same.status, StatusCode::NOT_MODIFIED);
-    assert!(same.body.is_empty());
-    assert_eq!(
-        send(&site.lan, request("")).await.status,
-        StatusCode::UNAUTHORIZED
-    );
-}
-
-#[tokio::test]
 async fn a_revoked_phone_is_out_and_the_others_stay() {
     let site = Site::new();
     let (lost, kept) = (site.phone("Lost").await, site.phone("Kept").await);
@@ -714,62 +690,4 @@ async fn every_answer_carries_the_safety_headers() {
     }
     let board = site.read("/api/board", &cookie).await;
     assert_eq!(board.headers[header::CACHE_CONTROL], "no-store");
-}
-
-#[tokio::test]
-async fn a_revoked_phone_loses_its_live_connection_at_once() {
-    let site = Site::new();
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
-    let address = listener.local_addr().expect("address");
-    let door = Door::lan(address);
-    let origin = door.url().to_owned();
-    let listening = site.gateway.listen(listener, door).expect("listening");
-    let pass = site.phone("Phone").await;
-
-    let request = |origin: &str, pass: &str| {
-        let (cookie, key) = pass.split_once('|').expect("two halves");
-        let protocols = format!("hp, key.{key}");
-        let mut request = format!("ws://{address}/api/events")
-            .into_client_request()
-            .expect("request");
-        let headers = request.headers_mut();
-        headers.insert(header::ORIGIN, origin.parse().expect("origin"));
-        headers.insert(header::COOKIE, cookie.parse().expect("cookie"));
-        let protocols = protocols.parse().expect("protocols");
-        headers.insert(header::SEC_WEBSOCKET_PROTOCOL, protocols);
-        request
-    };
-    for (origin, pass) in [
-        ("http://evil.example", pass.as_str()),
-        (&origin, "hp=no|no"),
-    ] {
-        let refused = tokio_tungstenite::connect_async(request(origin, pass)).await;
-        assert!(refused.is_err(), "{origin} {pass}");
-    }
-
-    let open = async || {
-        let connected = tokio_tungstenite::connect_async(request(&origin, &pass)).await;
-        let (mut socket, answer) = connected.expect("connected");
-        assert_eq!(answer.headers()[header::SEC_WEBSOCKET_PROTOCOL], "hp");
-        let first = socket.next().await.expect("a message").expect("text");
-        assert!(first.to_text().expect("text").contains("ping"));
-        socket
-    };
-    let mut socket = open().await;
-    // What a phone says there means nothing.
-    socket.send(Message::text("{}")).await.expect("sent");
-    let id = site.gateway.devices()[0].id.clone();
-    site.gateway.revoke(&id).expect("written");
-    let said = tokio::time::timeout(Duration::from_secs(5), async {
-        let mut said = Vec::new();
-        while let Some(Ok(message)) = socket.next().await {
-            said.push(message.to_string());
-        }
-        said
-    });
-    let said = said.await.expect("closed at once");
-    assert!(said.iter().any(|m| m.contains("revoked")), "{said:?}");
-
-    listening.stop().await;
-    assert!(TcpListener::bind(address).await.is_ok(), "the port is free");
 }

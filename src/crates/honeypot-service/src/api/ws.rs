@@ -334,7 +334,7 @@ fn wanted_frame(filter: &Filter, frame: &Frame) -> bool {
                 && filter.task.as_ref().is_none_or(|t| t == task)
                 && filter.project.as_ref().is_none_or(|p| projects.contains(p))
         }
-        Frame::ChatEvent { project, chat, .. } => {
+        Frame::ChatEvent { project, chat, .. } | Frame::ChatTyped { project, chat } => {
             filter.execution.is_none()
                 && filter.task.is_none()
                 && filter.project.as_ref().is_none_or(|p| p == project)

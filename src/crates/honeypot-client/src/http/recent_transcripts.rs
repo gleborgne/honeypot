@@ -34,9 +34,11 @@ impl HttpClient {
             None => path.clone(),
         };
         let text = self.send(Method::GET, &request, None)?;
-        let raw: api::ApiTranscript =
+        let mut raw: api::ApiTranscript =
             serde_json::from_str(&text).map_err(|e| ClientError::BadResponse(e.to_string()))?;
         let revision = raw.revision.clone();
+        // Apart from what is kept: the revision says nothing of it.
+        let typed = raw.typed.take();
         let value = merge(raw, previous.as_ref())?;
         // Never pin unbounded full-history responses. A hit can only reference
         // a page that already met this size constraint.
@@ -52,8 +54,16 @@ impl HttpClient {
             });
             pages.0.truncate(4);
         }
-        Ok(value)
+        Ok(with_typed(value, typed))
     }
+}
+
+fn with_typed(mut value: Arc<AgentTranscript>, typed: Option<Value>) -> Arc<AgentTranscript> {
+    if let Some(typed) = typed {
+        let entries = api::transcript_entries(&[typed]);
+        Arc::make_mut(&mut value).entries.extend(entries);
+    }
+    value
 }
 
 fn merge(raw: api::ApiTranscript, previous: Option<&Page>) -> ClientResult<Arc<AgentTranscript>> {
@@ -99,6 +109,11 @@ mod tests {
         assert_eq!(changed.conversation.model.as_deref(), Some("other"));
         assert_eq!(changed.entries.len(), 1);
         assert!(changed.has_older);
+        // What it writes now follows what is kept, and is not kept with it.
+        let typed =
+            json!({"seq":6,"ts":"2026-01-01T00:00:01Z","kind":"agent_message","text":"One."});
+        let writing = with_typed(page.value.clone(), Some(typed));
+        assert_eq!((writing.entries.len(), page.value.entries.len()), (2, 1));
         reply["revision"] = json!("wrong");
         assert!(read(reply).is_err());
     }

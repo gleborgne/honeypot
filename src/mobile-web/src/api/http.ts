@@ -1,6 +1,7 @@
 // The one place that calls `fetch`. It tells apart the PC that refuses (`ApiError`), the one that
 // is slow (`Busy`) and the one that does not answer (`Unreachable`), and tells the rest of the page.
 
+import { applyPatch } from './patch';
 import type { ErrorBody } from './types/ErrorBody';
 
 export class ApiError extends Error {
@@ -64,7 +65,7 @@ export const patience = {
   site: 120_000,
   probe: 5000,
   /** Before each new try of a read the network lost. */
-  retries: [300, 1200],
+  retries: [300, 1200, 2500],
   /** Before a screen that could not be read asks again by itself. */
   again: 4000,
 };
@@ -74,6 +75,8 @@ export const patience = {
  * this is bound to the origin of the page.
  */
 const KEY = 'hp.key';
+/** In a question: this page applies patches. In an answer: it is one, for the version it names. */
+const PATCH = 'X-HP-Patch';
 
 export function deviceKey(): string | null {
   return localStorage.getItem(KEY);
@@ -107,10 +110,83 @@ class Lost extends Error {
   }
 }
 
-// Only retain the last few versioned GETs, in memory and scoped to the paired key.
-const views = new Map<string, { key: string | null; tag: string; data: unknown }>();
+/** What the PC answered last at an address, in memory only, and the key it was given to. */
+interface Held {
+  readonly key: string | null;
+  readonly tag: string;
+  readonly data: unknown;
+  /** Just came on the live connection: whoever shows it takes it, and asks nothing. */
+  readonly ready?: boolean;
+}
+
+/** The screen on show, and those the reader may come back to. */
+const MOST_VIEWS = 24;
+const views = new Map<string, Held>();
 export function forgetViews(): void {
   views.clear();
+}
+
+function hold(url: string, held: Held): void {
+  views.delete(url);
+  if (views.size >= MOST_VIEWS) views.delete(views.keys().next().value!);
+  views.set(url, held);
+}
+
+function heldAt(url: string): Held | undefined {
+  const held = views.get(url);
+  return held?.key === deviceKey() ? held : undefined;
+}
+
+/** The tag of what is held at an address, as the live connection names it. */
+export function heldTag(url: string): string | undefined {
+  return heldAt(url)?.tag;
+}
+
+/** A longer part of the same conversation: only what is missing of it will come. */
+export function startFrom(path: string, other: string): void {
+  const held = heldAt(withLang(other));
+  if (held && !heldAt(withLang(path))) hold(withLang(path), { ...held, ready: false });
+}
+
+/** What the page kept from another day. The PC says whether it is still right. */
+export function startWith(path: string, tag: string, data: unknown): void {
+  if (!views.has(withLang(path))) hold(withLang(path), { key: deviceKey(), tag, data });
+}
+
+export function tagOf(path: string): string | undefined {
+  return heldTag(withLang(path));
+}
+
+/** A change that came on the live connection. False: it was made for another version. */
+export function received(url: string, base: string, tag: string, patch: unknown): boolean {
+  const held = heldAt(url);
+  if (held?.tag !== base) return false;
+  try {
+    hold(url, { key: held.key, tag, data: applyPatch(held.data, patch), ready: true });
+    return true;
+  } catch (error) {
+    console.error(error);
+    views.delete(url);
+    return false;
+  }
+}
+
+/** Whoever shows it read it: the next read asks the PC again. */
+export function taken(url: string): void {
+  const held = views.get(url);
+  if (held) views.set(url, { ...held, ready: false });
+}
+
+let asked: string[] | null = null;
+/** Runs the start of a read, and says which addresses it asked. */
+export function watched<T>(start: () => T): [T, string[]] {
+  const [before, urls] = [asked, [] as string[]];
+  asked = urls;
+  try {
+    return [start(), urls];
+  } finally {
+    asked = before;
+  }
 }
 
 export interface ReadTiming {
@@ -122,13 +198,15 @@ export interface ReadTiming {
 }
 
 async function exchange(path: string, init: RequestInit, timing?: ReadTiming): Promise<unknown> {
+  const plain = init;
   // The credential this request goes out with: a refusal is about that one.
   const used = deviceKey();
   const url = withLang(path);
-  const known = init.method ? undefined : views.get(url);
-  if (known && known.key === used) {
+  const known = init.method ? undefined : heldAt(url);
+  if (known) {
     const headers = new Headers(init.headers);
     headers.set('If-None-Match', known.tag);
+    headers.set(PATCH, '1');
     init = { ...init, headers };
   }
   const lost = () => new Lost(init.signal?.aborted ?? false);
@@ -144,7 +222,7 @@ async function exchange(path: string, init: RequestInit, timing?: ReadTiming): P
     if (response.status === 304) timing.bytes = 0;
     else if (response.headers.has('Content-Length')) timing.bytes = Number(response.headers.get('Content-Length'));
   }
-  if (response.status === 304 && known && known.key === used && deviceKey() === used) {
+  if (response.status === 304 && known && deviceKey() === used) {
     reached();
     return known.data;
   }
@@ -161,11 +239,20 @@ async function exchange(path: string, init: RequestInit, timing?: ReadTiming): P
   }
   if (response.ok && json !== undefined) {
     const tag = response.headers.get('ETag');
-    if (!init.method && tag && deviceKey() === used) {
-      views.delete(url);
-      if (views.size >= 6) views.delete(views.keys().next().value!);
-      views.set(url, { key: used, tag, data: json });
+    const base = response.headers.get(PATCH);
+    if (base !== null) {
+      try {
+        if (base !== known?.tag) throw new Error('not the version asked for');
+        json = applyPatch(known.data, json);
+      } catch (error) {
+        // Never a guess: the whole answer, without naming what is held.
+        console.error(error);
+        if (views.get(url) === known) views.delete(url);
+        if (known) return exchange(path, plain, timing);
+        throw lost();
+      }
     }
+    if (!init.method && tag && deviceKey() === used) hold(url, { key: used, tag, data: json });
     reached();
     return json;
   }
@@ -216,6 +303,10 @@ export function pcAnswers(): Promise<boolean> {
  * loses some. It is tried again, then the PC is asked whether it is there.
  */
 export function get<T>(path: string, timing?: ReadTiming): Promise<T> {
+  const url = withLang(path);
+  asked?.push(url);
+  const held = heldAt(url);
+  if (held?.ready) return Promise.resolve(held.data as T);
   return read(path, () => ({ headers: authorised() }), timing);
 }
 
@@ -226,6 +317,25 @@ export function ask<T>(path: string, body: unknown, limit = patience.read): Prom
     headers: authorised({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(body),
   }), undefined, limit);
+}
+
+/** Reads that wait before another try. */
+const waiting = new Set<() => void>();
+/** The network is back, or the page: no need to wait longer. */
+export function hurry(): void {
+  for (const go of [...waiting]) go();
+}
+
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const go = () => {
+      clearTimeout(timer);
+      waiting.delete(go);
+      resolve();
+    };
+    const timer = setTimeout(go, ms);
+    waiting.add(go);
+  });
 }
 
 async function read<T>(path: string, init: () => RequestInit, timing?: ReadTiming, limit = patience.read): Promise<T> {
@@ -239,7 +349,7 @@ async function read<T>(path: string, init: () => RequestInit, timing?: ReadTimin
       const wait = patience.retries[tries];
       // What took too long already is not asked twice in a row.
       if (!error.tooLong && wait !== undefined) {
-        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+        if (wait > 0) await pause(wait);
         if (document.hidden) throw new Busy();
         continue;
       }

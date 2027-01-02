@@ -62,6 +62,8 @@ pub(super) struct CodexSession {
     /// The items whose calls were emitted and have no result yet.
     pub(super) open_items: HashSet<String>,
     pub(super) typing: Typing,
+    /// The one of them whose text is told as it comes.
+    pub(super) shown: String,
     pub(super) usage: Usage,
     pub(super) limits: Limits,
     pub(super) closed: bool,

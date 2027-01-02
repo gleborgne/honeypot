@@ -102,7 +102,9 @@ impl Journal {
         &self,
         event: ExecutionEvent,
     ) -> Result<EventEnvelope<ExecutionEvent>, EngineError> {
-        let envelope = lock(&self.inner).append(event)?;
+        // Told before the next one is written: a reader drops a number lower than one it had.
+        let mut writer = lock(&self.inner);
+        let envelope = writer.append(event)?;
         // No subscriber is not an error.
         let _ = self.events.send(EngineEvent::Journal {
             execution: self.execution.clone(),

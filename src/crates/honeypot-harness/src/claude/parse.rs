@@ -76,7 +76,9 @@ impl Parser {
             Some("system") => self.system(&value),
             Some("assistant") => self.assistant(&value),
             Some("user") => self.user(&value),
-            Some("stream_event") => stream_event(&value),
+            // What its sub-agents write is not said to the human.
+            Some("stream_event") if is_main_agent(&value) => stream_event(&value),
+            Some("stream_event") => Vec::new(),
             Some("result") => self.result(&value),
             Some("rate_limit_event") => self.rate_limit(&value),
             other => {
@@ -425,6 +427,22 @@ mod tests {
             .flat_map(|l| p.parse_line(l))
             .filter(|e| !matches!(e, HarnessEvent::ContextUse { .. }))
             .collect()
+    }
+
+    #[test]
+    fn what_a_sub_agent_types_is_not_said_by_the_agent() {
+        let typed = |parent: Value| {
+            let line = serde_json::json!({
+                "type": "stream_event",
+                "event": {
+                    "type": "content_block_delta",
+                    "delta": { "type": "text_delta", "text": "Hello" },
+                },
+                "parent_tool_use_id": parent,
+            });
+            Parser::new().parse_line(&line.to_string()).len()
+        };
+        assert_eq!((typed(Value::Null), typed("toolu_1".into())), (1, 0));
     }
 
     #[test]

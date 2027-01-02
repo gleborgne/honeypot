@@ -280,3 +280,43 @@ async fn a_signed_out_chat_goes_on_after_a_restart() {
     engine.stop_chats(Duration::from_secs(10)).await;
     assert!(!engine.resume_signed_out_chat(chat.spec()).await.unwrap());
 }
+
+/// Two paragraphs, and the start of a third one.
+const TYPES: &str = r#"
+turns:
+  - events:
+      - { type: message_delta, text: "First.\n" }
+      - { type: message_delta, text: "\nSecond.\n\nThi" }
+    hang: true
+  - events:
+      - { type: message, text: "First.\n\nSecond.\n\nThird." }
+      - { type: message_delta, text: "After.\n\n" }
+    hang: true
+"#;
+
+#[tokio::test]
+async fn a_message_is_read_by_paragraphs_while_it_is_written() {
+    let chat = Chat::new(TYPES);
+    let typed = |c: &Chat| c.f.engine.chat_typed(&c.id);
+    let mut heard = chat.f.engine.subscribe_chats_typed();
+    chat.send("Go", false).await;
+    chat.until("a paragraph", |c| {
+        typed(c).is_some_and(|t| t.text.contains("Second."))
+    })
+    .await;
+    let now = typed(&chat).unwrap();
+    assert_eq!(now.text, "First.\n\nSecond.\n\n", "never half a paragraph");
+    assert_eq!(heard.try_recv().unwrap().1, chat.id);
+    assert!(!format!("{:?}", chat.journal()).contains("Second."));
+
+    // The whole message takes its place, and the next one starts from nothing.
+    chat.send("Go on", false).await;
+    chat.until("the next message", |c| {
+        typed(c).is_some_and(|t| t.text.starts_with("After."))
+    })
+    .await;
+    assert!(typed(&chat).unwrap().after > now.after);
+
+    chat.stop().await;
+    assert_eq!(typed(&chat), None, "nothing is left of what was not said");
+}

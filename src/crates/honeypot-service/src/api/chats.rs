@@ -24,7 +24,7 @@ use honeypot_engine::messages::{SentMessage, SessionInfo};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::sessions::{Conversation, MessageBody, Recorded, attachment_response};
+use super::sessions::{Conversation, MessageBody, Recorded, attachment_response, being_written};
 use super::{ApiJson, answered, project_conversation, project_id};
 use crate::AppState;
 use crate::core::{Core, lock};
@@ -319,7 +319,11 @@ pub async fn get(
         let core = &state.core;
         let id = ChatId::from(chat);
         let (project, record) = find(core, &id)?;
+        // Before the journal: a message that ends meanwhile is found there.
+        let typed = core.engine.chat_typed(&id);
         let events = chat_journal(core, &project, &id);
+        let mut entries = transcript(&events, CHAT_AGENT);
+        entries.extend(being_written(typed, &entries));
         let home = core
             .catalog()
             .projects
@@ -329,7 +333,7 @@ pub async fn get(
         Ok(Json(ChatDetailView {
             chat: chat_view(core, &project, &id, &record, &ChatDigest::of(&events)),
             home,
-            entries: transcript(&events, CHAT_AGENT),
+            entries,
         }))
     })
     .await

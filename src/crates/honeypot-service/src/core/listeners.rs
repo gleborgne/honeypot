@@ -55,11 +55,16 @@ impl Core {
     fn spawn_chat_forwarder(self: &Arc<Self>) {
         let core = Arc::clone(self);
         let mut rx = core.engine.subscribe_chats();
+        let mut typed = core.engine.subscribe_chats_typed();
         let mut stop = core.subscribe_shutdown();
         tokio::spawn(async move {
             loop {
                 tokio::select! {
                     _ = stop.changed() => break,
+                    // One that is missed comes with the next paragraph, or with the message.
+                    Ok((project, chat)) = typed.recv() => {
+                        core.publish(Frame::ChatTyped { project, chat });
+                    }
                     event = rx.recv() => match event {
                         Ok(event) => {
                             if !core.has_subscribers() { continue; }

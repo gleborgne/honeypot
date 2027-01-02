@@ -5,7 +5,8 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { answer } from '../api/answer';
 import { ApiError, get, post, Unreachable } from '../api/http';
-import { BACKOFF_MS, FIRST_MS, Live, SILENCE_MS, type SocketLike } from '../live/socket';
+import type { NamedView } from '../live/followed';
+import { BACKOFF_MS, CONNECT_MS, FIRST_MS, Live, SILENCE_MS, type SocketLike } from '../live/socket';
 import { connection, markPaired, pairing } from '../state/connection';
 import { draft, edit, submit } from '../state/draft';
 import { parseRoute } from '../state/router';
@@ -89,7 +90,7 @@ describe('live', () => {
   function setup() {
     vi.useFakeTimers();
     const sockets: SocketLike[] = [];
-    const handlers = { changed: vi.fn(), revoked: vi.fn(), down: vi.fn() };
+    const handlers = { changed: vi.fn(), views: vi.fn((): NamedView[] => []), patched: vi.fn(() => ''), stale: vi.fn(), revoked: vi.fn(), down: vi.fn() };
     const live = new Live(() => {
       const socket: SocketLike = { onopen: null, onmessage: null, onclose: null, send: vi.fn(), close: vi.fn() };
       sockets.push(socket);
@@ -113,14 +114,16 @@ describe('live', () => {
     expect(handlers.down).toHaveBeenCalledTimes(2);
   });
 
-  it('goes on with the same connection when another task is shown', () => {
+  it('goes on with the same connection when another task is shown', async () => {
     const { sockets, live } = setup();
     live.watch('a');
     // Opened before the task was known: it is told once it can be.
     sockets[0]?.onopen?.();
     live.watch('a');
     live.watch('b');
+    await Promise.resolve();
     live.watch();
+    await Promise.resolve();
     expect(sockets).toHaveLength(1);
     const said = vi.mocked(sockets[0]!.send).mock.calls.map(([text]) => JSON.parse(text).watch);
     expect(said).toEqual(['a', 'b', null]);
@@ -146,6 +149,32 @@ describe('live', () => {
     vi.advanceTimersByTime(FIRST_MS);
     sockets[1]?.onopen?.();
     expect(handlers.changed).toHaveBeenCalledOnce();
+  });
+
+  it('names what is on screen and says which version it holds after each change', () => {
+    const { sockets, handlers, live } = setup();
+    handlers.views.mockReturnValue([{ path: '/api/board', tag: 'a' }]);
+    sockets[0]?.onopen?.();
+    handlers.changed.mockClear();
+    const said = () => vi.mocked(sockets[0]!.send).mock.calls.map(([text]) => JSON.parse(text));
+    expect(said()).toEqual([{ watch: null, views: [{ path: '/api/board', tag: 'a' }] }]);
+    handlers.patched.mockReturnValue('b');
+    sockets[0]?.onmessage?.({ data: JSON.stringify({ type: 'view', path: '/api/board', base: 'a', tag: 'b', patch: [] }) });
+    expect(handlers.patched).toHaveBeenCalledWith('/api/board', 'a', 'b', []);
+    expect(said()[1]).toEqual({ got: { path: '/api/board', tag: 'b' } });
+    expect(handlers.changed).not.toHaveBeenCalled();
+    sockets[0]?.onmessage?.({ data: '{"type":"stale","path":"/api/board"}' });
+    expect(handlers.stale).toHaveBeenCalledWith('/api/board');
+    live.stop();
+  });
+
+  it('gives up a connection that does not open', () => {
+    const { sockets, handlers, live } = setup();
+    vi.advanceTimersByTime(CONNECT_MS);
+    expect(handlers.down).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(BACKOFF_MS[0]!);
+    expect(sockets).toHaveLength(2);
+    live.stop();
   });
 
   it('drops a silent connection', () => {

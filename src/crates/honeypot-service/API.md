@@ -634,7 +634,7 @@ Pairing and removing a phone are journaled in the global journal (`device_paired
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/executions/{e}/sessions` | agents that had a session: `agent` (id, `dev-1`), `name`, `step`, `harness`, `model`, `started_at`, `last_activity`, `messages`, `controls`, `settings`, `context`, `live`, `suggestion` (what the user may answer now, as the harness guesses it) |
-| GET | `/executions/{e}/sessions/{agent}/transcript` | `{agent, controls, settings, context, live, entries}`, folded from the journal |
+| GET | `/executions/{e}/sessions/{agent}/transcript` | `{agent, controls, settings, context, live, entries, typed?}`, folded from the journal; `typed`: the finished paragraphs of the message being written, as an entry after the others, until the message itself is there |
 | POST | `/executions/{e}/sessions/{agent}/messages` | message body (below) -> 201 `{id, delivery, attachments}`; 409 `agent_not_running` when the agent has no running session |
 | GET | `/executions/{e}/attachments/{file}` | an image of a message, with its media type |
 
@@ -692,7 +692,7 @@ is not there.
 | GET | `/chat-count/waiting` | number of live free chats waiting for a permission across added projects |
 | GET | `/projects/{p}/chats` | chats of the project, most recent activity first |
 | POST | `/projects/{p}/chats` | `{harness?, model?, agent?, title?}` -> 201 chat view; harness and model default to the `chat` agent's, 422 `harness_required` without one |
-| GET | `/chats/{c}` | chat view plus `home` (the project's home folder) and `entries` (transcript) |
+| GET | `/chats/{c}` | chat view plus `home` (the project's home folder) and `entries` (transcript; the last one may be the finished paragraphs of the message being written) |
 | POST | `/chats/{c}/messages` | message body -> 201 `{id, delivery, attachments}`; starts the session, or resumes it |
 | POST | `/chats/{c}/requests/{request}/answer` | `{"decision": "allow_once"\|"allow_always_project"\|"allow_always_agent"\|"deny"}` -> 204 |
 | POST | `/chats/{c}/stop` | stops the session (204); the next message resumes it |
@@ -854,8 +854,8 @@ services keeps the frequent /info check. This supplements bearer authentication.
 
 With `?compact=true`, live changes are `{"type":"changed","task"?,"execution"?,"project"?,"topics":[…]}`
 instead of full journal frames. `topics` says what it touches (`honeypot_api::changes`); without a
-task, or with the topic `everything`, it may concern any view. Text deltas
-are omitted. Greeting, lag reports and explicit journal replay stay unchanged.
+task, or with the topic `everything`, it may concern any view. A finished
+paragraph has the topic `typed` alone: only the conversation of that agent shows it. Greeting, lag reports and explicit journal replay stay unchanged.
 Use a full refresh on reconnect or lag.
 
 Query: `execution=<id>`, `task=<id>` and/or `project=<id>` filter the stream, `chat=<id>` keeps
@@ -865,12 +865,13 @@ first replays the execution's durable events from that seq; `task_since=<seq>` (
 deduplicated by seq: nothing is lost or repeated.
 
 Text frames, tagged by `type`:
-- Engine events, as is: `journal` (`execution`, `envelope {v, seq, ts, event}`), `delta` (ephemeral
-  streamed text: `execution, step, agent, text`), `notification`, `task_proposed`.
+- Engine events, as is: `journal` (`execution`, `envelope {v, seq, ts, event}`), `delta` (ephemeral:
+  the paragraphs an agent just finished in the message it is writing, `execution, step, agent, text`), `notification`, `task_proposed`.
 - Service frames: `hello`, `project_event` (`project`, `envelope`), `global_event`,
   `task_event` (`task`, `projects`, `envelope`: a durable event of a task journal),
   `task_deleted` (`task`, `projects`: the task and its folder are gone),
   `chat_event` (`project`, `chat`, `envelope`: a durable event of a chat journal),
+  `chat_typed` (`project`, `chat`: its agent finished a paragraph, read the chat again),
   `catalog_reloaded` (`errors`, `warnings`), `config_changed` (`kind, name, project, path,
   exists`: the app wrote a root folder file), `lagged` (`skipped`): the client was too slow and
   deltas were dropped; durable events can be re-read with the catch-up parameters;

@@ -39,6 +39,11 @@ pub enum Frame {
         chat: ChatId,
         envelope: serde_json::Value,
     },
+    /// The agent of a free chat finished a paragraph of the message it is writing.
+    ChatTyped {
+        project: ProjectId,
+        chat: ChatId,
+    },
     CatalogReloaded {
         errors: usize,
         warnings: usize,

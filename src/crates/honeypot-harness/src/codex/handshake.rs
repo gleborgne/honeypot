@@ -44,6 +44,7 @@ impl CodexSession {
             changes: HashMap::new(),
             open_items: HashSet::new(),
             typing: Vec::new(),
+            shown: String::new(),
             usage: Default::default(),
             limits: Default::default(),
             closed: false,

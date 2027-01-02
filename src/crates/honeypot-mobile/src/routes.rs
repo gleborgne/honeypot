@@ -7,7 +7,7 @@ use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::StatusCode;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
-use axum::middleware::from_fn_with_state;
+use axum::middleware::{from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
@@ -15,6 +15,7 @@ use honeypot_i18n::texts_under;
 use serde_json::Value;
 use tokio::sync::watch;
 
+use crate::answers::{only_what_changed, squeezed};
 use crate::caller::{Body, Caller, Keyed, Names, bytes_of, parsed};
 use crate::connections::Place;
 use crate::dto::{
@@ -37,8 +38,8 @@ use honeypot_gate::Door;
 const SMALL: usize = 64 * 1024;
 /// Four pictures of 5 MB in base64, and the words.
 const WITH_IMAGES: usize = 28 * 1024 * 1024;
-/// The phone says nothing on the live connection.
-const HEARD: usize = 1024;
+/// The phone only says what it shows on the live connection.
+const HEARD: usize = 8 * 1024;
 
 /// What the routes of one door share.
 #[derive(Clone)]
@@ -49,7 +50,9 @@ pub(crate) struct Phone {
     pub closing: watch::Receiver<bool>,
 }
 
-pub(crate) fn router(phone: Phone) -> Router {
+/// What only a paired phone may call. Who calls is not checked here: [`paired`] does it for a
+/// request, and the live connection for what it reads itself.
+pub(crate) fn private(phone: &Phone) -> Router<Phone> {
     let with_images = Router::new()
         .route("/api/tasks", post(create_task))
         .route("/api/tasks/{id}/messages", post(write_to_task))
@@ -63,7 +66,7 @@ pub(crate) fn router(phone: Phone) -> Router {
         .merge(crate::point_routes::with_pictures())
         .merge(crate::conversation_routes::with_pictures())
         .layer(DefaultBodyLimit::max(WITH_IMAGES));
-    let private = Router::new()
+    Router::new()
         .route(
             "/api/tasks/{id}/request-steps/{execution}/{agent}/{seq}",
             get(read_request_step),
@@ -149,10 +152,17 @@ pub(crate) fn router(phone: Phone) -> Router {
         .merge(crate::push_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::project_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::team_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
-        .route_layer(from_fn_with_state(phone.clone(), paired));
+        .route_layer(from_fn_with_state(phone.clone(), only_what_changed))
+}
+
+pub(crate) fn router(phone: Phone) -> Router {
+    let private = private(&phone).route_layer(from_fn_with_state(phone.clone(), paired));
+    let texts = Router::new()
+        .route("/api/strings", get(strings))
+        .route_layer(from_fn_with_state(phone.clone(), only_what_changed));
     let routes = Router::new()
         .route("/theme.css", get(theme))
-        .route("/api/strings", get(strings))
+        .merge(texts)
         .route(
             "/api/pair",
             post(entry::pair).layer(DefaultBodyLimit::max(SMALL)),
@@ -165,6 +175,7 @@ pub(crate) fn router(phone: Phone) -> Router {
     Router::new()
         .fallback_service(routes)
         .layer(from_fn_with_state(phone, guard))
+        .layer(from_fn(squeezed))
 }
 
 async fn theme() -> Response {
@@ -197,14 +208,7 @@ async fn events(
         .max_frame_size(HEARD)
         .protocols([PROTOCOL])
         .on_upgrade(async move |socket| {
-            live::stream(
-                socket,
-                phone.gateway,
-                caller.device.id,
-                subscription.task,
-                phone.closing,
-            )
-            .await;
+            live::stream(socket, phone, caller.device, subscription.task).await;
             drop(place);
         }))
 }
@@ -215,26 +219,6 @@ async fn read_attention(caller: Caller) -> Answer<Json<board::Attention>> {
     caller.ask(board::attention).await.map(Json)
 }
 
-/// Compute a validator from the exact authorized, localized representation.
-/// A cache hit still passes through pairing, authorization and view construction.
-fn versioned(headers: axum::http::HeaderMap, view: &impl serde::Serialize) -> Answer<Response> {
-    use axum::http::header::{ETAG, IF_NONE_MATCH};
-    use sha2::{Digest, Sha256};
-    let bytes = serde_json::to_vec(view).map_err(|e| Refusal::internal(&e))?;
-    let tag = format!("\"{:x}\"", Sha256::digest(&bytes));
-    if headers
-        .get(IF_NONE_MATCH)
-        .is_some_and(|known| known.as_bytes() == tag.as_bytes())
-    {
-        return Ok((StatusCode::NOT_MODIFIED, [(ETAG, tag)]).into_response());
-    }
-    Ok((
-        [(CONTENT_TYPE, "application/json"), (ETAG, tag.as_str())],
-        bytes,
-    )
-        .into_response())
-}
-
 #[derive(serde::Deserialize)]
 struct Only {
     project: Option<String>,
@@ -242,22 +226,17 @@ struct Only {
 
 async fn read_board(
     axum::extract::Query(only): axum::extract::Query<Only>,
-    headers: axum::http::HeaderMap,
     caller: Caller,
 ) -> Answer<Response> {
     let project = only.project.map(|id| id.as_str().into());
     let view = (caller.ask(move |pc| board::view(pc, project.as_ref()))).await?;
-    versioned(headers, &view)
+    Ok(Json(view).into_response())
 }
 
-async fn read_request(
-    headers: axum::http::HeaderMap,
-    caller: Caller,
-    Names([id]): Names<1>,
-) -> Answer<Response> {
+async fn read_request(caller: Caller, Names([id]): Names<1>) -> Answer<Response> {
     let id = id.as_str().into();
     let view = caller.ask(move |pc| request::view(pc, &id)).await?;
-    versioned(headers, &view)
+    Ok(Json(view).into_response())
 }
 
 async fn read_request_diff(caller: Caller, Names([id]): Names<1>) -> Answer<Json<DiffView>> {
@@ -265,24 +244,16 @@ async fn read_request_diff(caller: Caller, Names([id]): Names<1>) -> Answer<Json
     caller.ask(move |pc| request::diff(pc, &id)).await.map(Json)
 }
 
-async fn read_task(
-    headers: axum::http::HeaderMap,
-    caller: Caller,
-    Names([id]): Names<1>,
-) -> Answer<Response> {
+async fn read_task(caller: Caller, Names([id]): Names<1>) -> Answer<Response> {
     let id = id.as_str().into();
     let view = caller.ask(move |pc| task::view(pc, &id)).await?;
-    versioned(headers, &view)
+    Ok(Json(view).into_response())
 }
 
-async fn read_thread(
-    headers: axum::http::HeaderMap,
-    caller: Caller,
-    Names([id]): Names<1>,
-) -> Answer<Response> {
+async fn read_thread(caller: Caller, Names([id]): Names<1>) -> Answer<Response> {
     let id = id.as_str().into();
     let view = caller.ask(move |pc| thread::view(pc, &id)).await?;
-    versioned(headers, &view)
+    Ok(Json(view).into_response())
 }
 
 async fn read_request_step(
@@ -313,7 +284,6 @@ struct AgentWindow {
 }
 
 async fn read_agent(
-    headers: axum::http::HeaderMap,
     caller: Caller,
     Names([id, execution, agent]): Names<3>,
     axum::extract::Query(window): axum::extract::Query<AgentWindow>,
@@ -323,7 +293,7 @@ async fn read_agent(
     let (view, timing) = caller
         .ask(move |pc| agents::view(pc, &id, &agent, window.full))
         .await?;
-    let mut response = versioned(headers, &view)?;
+    let mut response = Json(view).into_response();
     let timing = format!(
         "{timing}, gateway;dur={:.2}",
         start.elapsed().as_secs_f64() * 1000.

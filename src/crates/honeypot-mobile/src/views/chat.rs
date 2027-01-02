@@ -55,59 +55,31 @@ fn row(chat: &ChatActivity, project: Option<&ProjectSummary>) -> ChatRow {
     }
 }
 
+/// The blocks given at first, and more at each page of older ones.
+const BLOCKS: usize = 100;
+/// Given again from where the phone is, unless it was away for that long.
+const MOST_BLOCKS: usize = 1_000;
+
 #[derive(serde::Deserialize, Default)]
 pub(crate) struct Window {
-    cursor: Option<String>,
-    #[serde(default)]
-    older: bool,
+    /// The place of the first block the phone wants. Without it: the last ones.
+    from: Option<usize>,
 }
 
 #[derive(serde::Serialize)]
 pub(crate) struct Page {
     #[serde(flatten)]
     view: ChatView,
-    cursor: String,
-    /// Insert the previously received blocks here. Missing means replace everything.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    reuse: Option<usize>,
-}
-
-fn fingerprint(blocks: &[ThreadBlock]) -> String {
-    use sha2::{Digest, Sha256};
-    let mut hash = Sha256::new();
-    serde_json::to_writer(&mut hash, blocks).expect("serializable thread");
-    format!("{:x}", hash.finalize())
+    /// The place of the first block given: the phone asks from there, so that what it shows does
+    /// not slide away at each new message.
+    start: usize,
 }
 
 impl Window {
-    fn range(&self, blocks: &[ThreadBlock]) -> Option<std::ops::Range<usize>> {
-        let mut parts = self.cursor.as_ref()?.split(':');
-        let start = parts.next()?.parse().ok()?;
-        let end = parts.next()?.parse().ok()?;
-        let previous = blocks.get(start..end)?;
-        // A long outage must not turn a refresh into an unbounded download.
-        if blocks.len() - end > 100 {
-            return None;
-        }
-        (parts.next()? == fingerprint(previous)).then_some(start..end)
-    }
-
-    fn page(&self, blocks: &mut Vec<ThreadBlock>) -> (String, Option<usize>, bool) {
-        let known = self.range(blocks);
-        let end = blocks.len();
-        let start = match &known {
-            Some(range) if self.older => range.start.saturating_sub(100),
-            Some(range) => range.start,
-            None => end.saturating_sub(100),
-        };
-        let cursor = format!("{start}:{end}:{}", fingerprint(&blocks[start..]));
-        let reuse = known.map(|range| {
-            let at = range.start - start;
-            blocks.drain(range);
-            at
-        });
-        blocks.drain(..start);
-        (cursor, reuse, start > 0)
+    fn start(&self, blocks: usize) -> usize {
+        let from = self.from.filter(|from| *from <= blocks);
+        from.filter(|from| blocks - from <= MOST_BLOCKS)
+            .unwrap_or_else(|| blocks.saturating_sub(BLOCKS))
     }
 }
 
@@ -121,17 +93,17 @@ pub(crate) fn view(pc: &Pc<'_>, id: &ChatId, window: Window) -> Answer<Page> {
         busy,
         waiting: (blocks.iter()).any(|block| matches!(block, ThreadBlock::Ask { .. })),
     };
-    let (cursor, reuse, cut) = window.page(&mut blocks);
+    let start = window.start(blocks.len());
+    blocks.drain(..start);
     Ok(Page {
-        cursor,
-        reuse,
+        start,
         view: ChatView {
             row: row(&activity, project.as_ref()),
             session: session_view(&chat.conversation, busy),
             credit: super::credit::of_chat(pc, &chat),
             thread: ThreadView {
                 blocks,
-                cut,
+                cut: start > 0,
                 can_write: true,
                 // Its next message starts the session, which says no if it cannot read them.
                 accepts_images: chat.live.is_none_or(|live| live.accepts_images),
@@ -447,39 +419,11 @@ pub(crate) fn stop(pc: &Pc<'_>, id: &ChatId) -> Answer<()> {
     }
 }
 
-#[cfg(test)]
-mod paging {
-    use super::*;
-
-    #[test]
-    fn only_missing_blocks_are_transferred_and_edits_reset_the_window() {
-        let history = |n: usize| {
-            (0..n)
-                .map(|i| ThreadBlock::Event {
-                    id: i.to_string(),
-                    text: format!("message {i}"),
-                    alert: false,
-                })
-                .collect::<Vec<_>>()
-        };
-        let mut initial = history(500);
-        let (cursor, _, cut) = Window::default().page(&mut initial);
-        assert!(cut);
-        assert_eq!(initial.len(), 100);
-        let mut window = Window {
-            cursor: Some(cursor),
-            older: false,
-        };
-        let mut next = history(501);
-        assert_eq!(window.page(&mut next).1, Some(0));
-        assert_eq!(next.len(), 1);
-        window.older = true;
-        let mut older = history(501);
-        assert_eq!(window.page(&mut older).1, Some(100));
-        assert_eq!(older.len(), 101);
-        let mut changed = history(501);
-        changed.swap(450, 451);
-        assert_eq!(window.page(&mut changed).1, None);
-        assert_eq!(changed.len(), 100);
-    }
+#[test]
+fn a_chat_is_given_from_where_the_phone_is() {
+    let start = |from, blocks| Window { from }.start(blocks);
+    assert_eq!((start(None, 40), start(None, 500)), (0, 400));
+    assert_eq!((start(Some(400), 530), start(Some(300), 500)), (400, 300));
+    // The chat is another one now, or the phone was away for very long.
+    assert_eq!((start(Some(600), 500), start(Some(0), 5_000)), (400, 4_900));
 }

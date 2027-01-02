@@ -40,6 +40,7 @@ use crate::messages::{self, LiveSession, SentMessage, SessionInfo};
 use crate::permissions::{self, PolicyVerdict};
 use crate::sync::lock;
 use crate::turns::{ContextMeter, wanted};
+use crate::typing::{Typed, Typing};
 
 mod accounts;
 mod control;
@@ -101,6 +102,8 @@ pub(crate) struct Chats {
     /// Serializes the session starts (two first messages at once).
     starting: tokio::sync::Mutex<()>,
     pub events: broadcast::Sender<ChatEvent>,
+    /// The chats whose agent finished a paragraph of the message it is writing.
+    pub typed: broadcast::Sender<(ProjectId, ChatId)>,
 }
 
 impl Default for Chats {
@@ -109,6 +112,7 @@ impl Default for Chats {
             live: Mutex::default(),
             starting: tokio::sync::Mutex::new(()),
             events: broadcast::channel(CHANNEL_CAPACITY).0,
+            typed: broadcast::channel(CHANNEL_CAPACITY).0,
         }
     }
 }
@@ -159,6 +163,8 @@ pub(crate) struct ChatCtx {
     attachments: PathBuf,
     log: Mutex<EventLog<ExecutionEvent>>,
     events: broadcast::Sender<ChatEvent>,
+    typing: Arc<Typing>,
+    typed: broadcast::Sender<(ProjectId, ChatId)>,
     inbox: Mailbox,
     controls: SessionControls,
     /// Model and effort of the chat, before what the human chose since.
@@ -178,7 +184,9 @@ fn step() -> StepId {
 
 impl ChatCtx {
     fn append(&self, event: ExecutionEvent) -> Result<(), EngineError> {
-        let envelope = lock(&self.log).append(event)?;
+        // Told before the next one is written, so that nobody hears them in another order.
+        let mut log = lock(&self.log);
+        let envelope = log.append(event)?;
         let _ = self.events.send(ChatEvent {
             project: self.spec.project.clone(),
             chat: self.spec.chat.clone(),
@@ -405,6 +413,21 @@ impl Engine {
     /// Durable events of every chat.
     pub fn subscribe_chats(&self) -> broadcast::Receiver<ChatEvent> {
         self.services.chats.events.subscribe()
+    }
+
+    /// The chats whose agent just finished a paragraph: [`Engine::chat_typed`] gives it.
+    pub fn subscribe_chats_typed(&self) -> broadcast::Receiver<(ProjectId, ChatId)> {
+        self.services.chats.typed.subscribe()
+    }
+
+    /// The finished paragraphs of the message the agent of a chat is writing.
+    pub fn chat_typed(&self, chat: &ChatId) -> Option<Typed> {
+        self.services.typing.read(chat.as_str(), CHAT_AGENT)
+    }
+
+    /// The same for an agent of a run.
+    pub fn typed(&self, execution: &honeypot_core::ExecutionId, agent: &str) -> Option<Typed> {
+        self.services.typing.read(execution.as_str(), agent)
     }
 
     /// The running session of a chat, if any.

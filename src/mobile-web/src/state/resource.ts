@@ -2,7 +2,8 @@
 // when the PC stops answering — but it is then not `fresh`: nothing is answered from it.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, Busy, forgetViews, patience, pcAnswers, Unreachable } from '../api/http';
+import { ApiError, Busy, forgetViews, heldTag, patience, pcAnswers, received, taken, Unreachable, watched } from '../api/http';
+import { isFollowed, type NamedView } from '../live/followed';
 import { connection, doubts } from './connection';
 import { Store, useStore } from './store';
 
@@ -13,6 +14,8 @@ interface Reader {
   changed(): void;
   /** Was read, or is being read, since the last cut. */
   fresh(): boolean;
+  /** The addresses its last read asked. */
+  urls: string[];
 }
 const readers = new Set<Reader>();
 /** Changes each time what was read can no longer be trusted. */
@@ -28,9 +31,43 @@ export function refresh(): void {
   for (const reader of readers) reader.read();
 }
 
-/** The PC says that something changed. */
+/** Every address it reads is kept up to date by the live connection. */
+function isKept(reader: Reader): boolean {
+  return reader.urls.length > 0 && reader.urls.every((url) => isFollowed(url) && heldTag(url) !== undefined);
+}
+
+/** The PC says that something changed: in what it does not keep up to date by itself. */
 export function changed(): void {
-  for (const reader of readers) reader.changed();
+  for (const reader of readers) if (!isKept(reader)) reader.changed();
+}
+
+/** What is on screen and the version of it the page holds: the PC sends what changes in it. */
+export function named(): NamedView[] {
+  const urls = new Set([...readers].flatMap((reader) => reader.urls).filter(isFollowed));
+  return [...urls].flatMap((path) => {
+    const tag = heldTag(path);
+    return tag === undefined ? [] : [{ path, tag }];
+  });
+}
+
+/** Called when what [`named`] gives may be another list. */
+let onNamed = () => {};
+export function whenNamed(call: () => void): void {
+  onNamed = call;
+}
+
+/** A change came on the live connection. Gives the version the page holds after it. */
+export function patched(path: string, base: string, tag: string, patch: unknown): string {
+  if (received(path, base, tag, patch)) {
+    for (const reader of readers) if (reader.urls.includes(path)) reader.read();
+    taken(path);
+  }
+  return heldTag(path) ?? '';
+}
+
+/** A view changed by too much to be sent there. */
+export function stale(path: string): void {
+  for (const reader of readers) if (reader.urls.includes(path)) reader.read();
 }
 
 /** The page was away, or the connection was cut: what is on screen may be answered already. */
@@ -147,11 +184,13 @@ export function useResource<T>(key: string, load: () => Promise<T>, keep = true,
         readAt = next.readAt;
         setState(next);
         reading = false;
-        if (!again) return;
+        if (!again) return onNamed();
         again = false;
         read();
       };
-      loader.current().then(
+      const [loading, urls] = watched(loader.current);
+      self.urls = urls;
+      loading.then(
         (data) => {
           if (gone) return;
           cache.set(key, data);
@@ -172,16 +211,17 @@ export function useResource<T>(key: string, load: () => Promise<T>, keep = true,
     };
     reader.current = read;
     setState({ key, error: null, loading: true, readAt: null });
-    read();
     const changed = () => {
       const rest = last + apart - Date.now();
       if (rest <= 0) read();
       else rests ??= setTimeout(read, rest);
     };
-    const self: Reader = { read, changed, fresh: () => (reading ? started : readAt) === epoch.get() };
+    const self: Reader = { read, changed, fresh: () => (reading ? started : readAt) === epoch.get(), urls: [] };
     readers.add(self);
+    read();
     return () => {
       readers.delete(self);
+      onNamed();
       if (!readers.size) cancelProbe();
       clearTimeout(later);
       clearTimeout(rests);

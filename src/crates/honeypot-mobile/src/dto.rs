@@ -14,6 +14,7 @@ mod delivery;
 mod document;
 mod glance;
 mod latest_report;
+mod live;
 mod logbook;
 mod planning;
 mod points;
@@ -38,6 +39,7 @@ pub use delivery::*;
 pub use document::*;
 pub use glance::*;
 pub use latest_report::*;
+pub use live::LiveMessage;
 pub use logbook::*;
 pub use planning::*;
 pub use points::*;
@@ -768,22 +770,4 @@ pub struct Created {
     pub id: String,
     /// It was created, but could not start: why.
     pub warning: Option<String>,
-}
-
-// ---------------------------------------------------------------- live updates
-
-/// Sent on the WebSocket `/api/events`: read the screen again.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
-#[serde(tag = "type", rename_all = "snake_case")]
-#[ts(export)]
-pub enum LiveMessage {
-    /// Increasing within one subscribed connection. Reconnect always reloads.
-    Revision {
-        revision: u32,
-    },
-    Changed,
-    /// Every 25 seconds: without it for a minute, the connection is dead.
-    Ping,
-    /// This phone was revoked.
-    Revoked,
 }

@@ -108,11 +108,20 @@ impl CodexSession {
                 }
                 match self.typing.iter_mut().find(|(other, _)| other == id) {
                     Some((_, typed)) => typed.push_str(text),
-                    None => self.typing.push((id.to_owned(), text.to_owned())),
+                    None => {
+                        if self.typing.is_empty() {
+                            id.clone_into(&mut self.shown);
+                        }
+                        self.typing.push((id.to_owned(), text.to_owned()));
+                    }
                 }
-                self.events.push_back(HarnessEvent::MessageDelta {
-                    text: text.to_owned(),
-                });
+                // Two messages written at the same time would be mixed: the second one is said
+                // when it is complete.
+                if self.shown == id {
+                    self.events.push_back(HarnessEvent::MessageDelta {
+                        text: text.to_owned(),
+                    });
+                }
             }
             "turn/plan/updated" => {
                 let steps = params["plan"].as_array().into_iter().flatten();

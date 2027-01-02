@@ -186,6 +186,7 @@ impl Engine {
             reopening: std::sync::Mutex::new(()),
             mcp,
             chats: Default::default(),
+            typing: Arc::default(),
             runs: std::sync::RwLock::new(None),
             documents: std::sync::RwLock::new(None),
             tasks: std::sync::RwLock::new(None),

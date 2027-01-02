@@ -3,7 +3,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
-import { setRequestLanguage } from '../api/http';
+import { setRequestLanguage, startWith, tagOf } from '../api/http';
 import { keepNotice } from '../state/push';
 import { Store, useStore } from '../state/store';
 
@@ -58,7 +58,11 @@ export const WordsProvider = Context.Provider;
 
 function remembered(lang: Lang): Strings | null {
   try {
-    return JSON.parse(localStorage.getItem(`hp.strings.${lang}`) ?? 'null') as Strings | null;
+    const map = JSON.parse(localStorage.getItem(`hp.strings.${lang}`) ?? 'null') as Strings | null;
+    const tag = localStorage.getItem(`hp.strings.${lang}.tag`);
+    // Said to the PC, which sends the texts again only when they changed.
+    if (map && tag) startWith('/api/strings', tag, map);
+    return map;
   } catch {
     return null;
   }
@@ -83,6 +87,8 @@ export function WordsLoader({ children, waiting }: { children: ReactNode; waitin
       (map) => {
         if (stale) return;
         localStorage.setItem(`hp.strings.${lang}`, JSON.stringify(map));
+        const tag = tagOf('/api/strings');
+        if (tag) localStorage.setItem(`hp.strings.${lang}.tag`, tag);
         setStrings({ lang, map });
         void keepNotice(map).catch(() => {});
       },

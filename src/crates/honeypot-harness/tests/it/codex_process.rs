@@ -101,6 +101,24 @@ fn completed(tokens: Option<(u64, u64)>) -> HarnessEvent {
 }
 
 #[tokio::test]
+async fn two_messages_written_at_once_are_not_mixed() {
+    let env = Env::new();
+    let mut session = env.start().await;
+    session.send("two at once".into()).await.expect("send");
+    let (mut typed, mut said) = (Vec::new(), Vec::new());
+    while let Some(event) = next(session.as_mut()).await {
+        match event {
+            HarnessEvent::MessageDelta { text } => typed.push(text),
+            HarnessEvent::Message { text } => said.push(text),
+            _ => {}
+        }
+    }
+    assert_eq!(typed, ["one ", "more", "end"]);
+    assert_eq!(said, ["one more", "two ", "end"]);
+    session.stop().await.expect("stop");
+}
+
+#[tokio::test]
 async fn a_turn_gives_the_answer_and_its_cost() {
     let env = Env::new();
     let mut session = env.start().await;

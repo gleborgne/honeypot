@@ -72,6 +72,8 @@ pub(crate) struct Services {
     pub mcp: Option<McpLink>,
     /// The live free chats (§9).
     pub chats: crate::chat::Chats,
+    /// What the agents are writing, in the runs and in the chats.
+    pub typing: Arc<crate::typing::Typing>,
     /// What starts the runs agents ask for, injected by the service.
     pub runs: std::sync::RwLock<Option<Arc<dyn crate::runs::RunHost>>>,
     /// What stores the documents of the tasks, injected by the service.

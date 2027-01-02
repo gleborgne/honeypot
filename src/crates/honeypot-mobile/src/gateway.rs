@@ -15,6 +15,7 @@ use tokio::net::TcpListener;
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 
+use crate::answers::Given;
 use crate::connections::{self, Limits};
 use crate::devices::{Credential, Devices, DevicesError};
 use crate::live::{self, Signal};
@@ -39,6 +40,8 @@ pub(crate) struct Inner {
     pub live: broadcast::Sender<Signal>,
     pub lately: live::Lately,
     pub push: Push,
+    /// What the phones were answered last.
+    pub given: Given,
     pub log: Box<dyn DeviceLog>,
     pub version: String,
     /// Closed once the client is gone.
@@ -91,6 +94,7 @@ impl Gateway {
             live: broadcast::channel(live::BUFFER).0,
             lately: live::Lately::default(),
             push,
+            given: Given::default(),
             log,
             version: version.to_owned(),
             gone: Some(watch::channel(()).0),

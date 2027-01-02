@@ -54,23 +54,20 @@ export function ChatLine({ chat, onMenu }: { chat: ChatRow; onMenu: () => void }
   );
 }
 
+/** The blocks of a page of older messages. */
+const OLDER = 100;
+
 export function Chat({ id }: { id: string }) {
   const words = useWords();
   const { t } = words;
   const online = useOnline();
-  const last = useRef<Awaited<ReturnType<typeof api.chat>> | null>(null);
-  const older = useRef(false);
-  const chat = useResource(`chat:${id}`, async () => {
-    const previous = last.current;
-    const more = older.current;
-    older.current = false;
-    const page = await api.chat(id, previous?.cursor, more);
-    if (previous && page.reuse !== undefined) {
-      const blocks = page.thread.blocks;
-      page.thread.blocks = blocks.slice(0, page.reuse).concat(previous.thread.blocks, blocks.slice(page.reuse));
-    }
-    last.current = page;
-    return page;
+  // The first block asked for, now and before; null: the latest ones.
+  const from = useRef<number | null>(null);
+  const before = useRef<number | null>(null);
+  const chat = useResource(`chat:${id}`, () => {
+    const known = before.current;
+    before.current = from.current;
+    return api.chat(id, from.current, known);
   });
   const { sheet, ask, dismiss } = useConfirm(!online || !chat.fresh);
   const [answering, setAnswering] = useState(false);
@@ -151,8 +148,8 @@ export function Chat({ id }: { id: string }) {
     >
       <Loaded resource={chat}>
         {(view) => (
-          <Thread thread={view.thread} older={view.cursor ? () => {
-            older.current = true;
+          <Thread thread={view.thread} older={view.thread.cut ? () => {
+            from.current = Math.max(0, view.start - OLDER);
             chat.reload();
           } : undefined} olderFailed={!!chat.error} scope={`chat:${id}`} task={null} chat={id} answer={answerHere} answering={answering || !chat.fresh}>
             {view.credit ? <CreditCard title={view.row.title} credit={view.credit} send={(body) => api.chatCredit(id, body)} /> : null}

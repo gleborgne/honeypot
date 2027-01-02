@@ -1,0 +1,35 @@
+[
+  { "what": "nothing changed", "old": { "a": [1, "x"] }, "new": { "a": [1, "x"] }, "patch": null },
+  {
+    "what": "a text that grows, with letters of two units",
+    "old": "Voilà 🙂 le début de la réponse de l'agent.",
+    "new": "Voilà 🙂 le début de la réponse de l'agent.\n\nEt la suite 🙂.",
+    "patch": { "s": [43, 0, "\n\nEt la suite 🙂."] }
+  },
+  {
+    "what": "two letters that share their first unit",
+    "old": "a long enough text 🙂 that goes on and on",
+    "new": "a long enough text 🙃 that goes on and on",
+    "patch": { "s": [19, 20, "🙃"] }
+  },
+  {
+    "what": "an object that gains, loses and changes",
+    "old": { "title": "A rather long title for a task", "busy": true, "line": "Reads a file", "same": { "deep": [1, 2, 3] } },
+    "new": { "title": "A rather long title for a task, renamed", "busy": false, "when": "now", "same": { "deep": [1, 2, 3] } },
+    "patch": { "o": { "title": { "s": [30, 0, ", renamed"] }, "busy": { "v": false }, "when": { "v": "now" } }, "x": ["line"] }
+  },
+  {
+    "what": "the text being written becomes the message",
+    "old": [
+      { "id": "1", "text": "What I asked some time ago, in many words" },
+      { "id": "2", "text": "What it answered, in as many words" },
+      { "id": "typed", "text": "The first paragraph of what it says now, which is long", "typing": true }
+    ],
+    "new": [
+      { "id": "2", "text": "What it answered, in as many words" },
+      { "id": "3", "text": "The first paragraph of what it says now, which is long\n\nDone." }
+    ],
+    "patch": { "a": [[1, 1], [2, { "o": { "id": { "v": "3" }, "text": { "s": [54, 0, "\n\nDone."] } }, "x": ["typing"] }]] }
+  },
+  { "what": "another kind of value", "old": [1, 2], "new": null, "patch": { "v": null } }
+]

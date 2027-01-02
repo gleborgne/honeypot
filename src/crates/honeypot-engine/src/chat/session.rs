@@ -110,6 +110,8 @@ pub(super) async fn start_chat(
         attachments,
         log: Mutex::new(log),
         events: services.chats.events.clone(),
+        typing: Arc::clone(&services.typing),
+        typed: services.chats.typed.clone(),
         inbox,
         controls: harness.controls(),
         defaults,

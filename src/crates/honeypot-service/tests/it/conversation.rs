@@ -324,3 +324,80 @@ async fn a_chat_is_deleted_while_its_agent_works() {
         "{left:?}"
     );
 }
+
+const TYPES: &str = r#"
+turns:
+  - events:
+      - { type: message, text: "Ready." }
+      - { type: message_delta, text: "A paragraph.\n\nHalf of" }
+    hang: true
+  - events:
+      - { type: message, text: "A paragraph.\n\nHalf of another." }
+    hang: true
+"#;
+
+/// The text of the agent, as a client reads it.
+async fn agent_says(service: &Running, read: &str) -> Vec<(u64, String)> {
+    let all = entries(service, read).await;
+    let said = all.iter().filter(|e| e["kind"] == "agent_message");
+    said.map(|e| {
+        (
+            e["seq"].as_u64().unwrap(),
+            e["text"].as_str().unwrap().to_owned(),
+        )
+    })
+    .collect()
+}
+
+/// The paragraph is the last entry, then the whole message takes its place.
+async fn is_read_as_it_is_written(service: &Running, base: &str, read: &str) {
+    let paragraph = wait_for("the paragraph", || async {
+        let said = agent_says(service, read).await;
+        (said.len() == 2).then(|| said[1].clone())
+    })
+    .await;
+    assert_eq!(paragraph.1, "A paragraph.\n\n");
+    let all = entries(service, read).await;
+    let last = all.iter().map(|e| e["seq"].as_u64().unwrap()).max();
+    assert_eq!(last, Some(paragraph.0));
+    send(service, base, "Go on", false).await;
+    said(service, read, "A paragraph.\n\nHalf of another.").await;
+    assert_eq!(agent_says(service, read).await.len(), 2, "said once");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_an_agent_writes_is_read_by_paragraphs() {
+    let env = Env::no_repo();
+    let service = Running::start(env.config_with_script(TYPES));
+    let task = service.new_task("Write").await;
+    let chat = service
+        .post(
+            &format!("/projects/{PROJECT}/chats"),
+            json!({ "harness": "fake" }),
+        )
+        .await;
+    let base = format!("/chats/{}", chat["id"].as_str().unwrap());
+    send(&service, &base, "Go", false).await;
+    is_read_as_it_is_written(&service, &base, &base).await;
+
+    let execution = service.run(&task).await;
+    let sessions = format!("/executions/{execution}/sessions");
+    let agent = wait_for("the agent", || async {
+        let sessions = service.get(&sessions).await;
+        sessions[0]["agent"].as_str().map(str::to_owned)
+    })
+    .await;
+    let base = format!("{sessions}/{agent}");
+    let read = format!("{base}/transcript");
+    wait_for("the paragraph of the run", || async {
+        let transcript = service.get(&read).await;
+        (transcript["typed"]["text"] == "A paragraph.\n\n"
+            || transcript["typed"]["item"]["text"] == "A paragraph.\n\n")
+            .then_some(())
+    })
+    .await;
+    send(&service, &base, "Go on", false).await;
+    said(&service, &read, "A paragraph.\n\nHalf of another.").await;
+    assert!(service.get(&read).await["typed"].is_null());
+    service.shutdown();
+}

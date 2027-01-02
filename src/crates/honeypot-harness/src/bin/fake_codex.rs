@@ -168,6 +168,19 @@ impl Server {
                 );
             }
             "wait" => {}
+            "two at once" => {
+                for (id, text) in [("a", "one "), ("b", "two "), ("a", "more")] {
+                    self.tell(
+                        "item/agentMessage/delta",
+                        json!({"itemId": id, "delta": text}),
+                    );
+                }
+                for (id, text) in [("a", "one more"), ("b", "two ")] {
+                    let item = json!({"type": "agentMessage", "id": id, "text": text});
+                    self.tell("item/completed", json!({"item": item}));
+                }
+                self.say("end");
+            }
             "quota" => {
                 send(
                     &json!({"method": "account/rateLimits/updated", "params": {"rateLimits":

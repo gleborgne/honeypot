@@ -11,7 +11,7 @@ use honeypot_core::HarnessKind;
 use honeypot_engine::{GitHost, HarnessRegistry};
 use honeypot_harness::acp_agent::AcpAgentHarness;
 use honeypot_harness::antigravity::AntigravityHarness;
-use honeypot_harness::claude::ClaudeHarness;
+use honeypot_harness::claude::{ClaudeConfig, ClaudeHarness};
 use honeypot_harness::codex::CodexHarness;
 use honeypot_harness::fake::{FakeHarness, FakeScript};
 use honeypot_harness::opencode::OpencodeHarness;
@@ -67,7 +67,12 @@ impl HarnessSetup {
             Self::Custom(registry) => Ok(registry.clone()),
             Self::Real { fake } => {
                 let mut registry = HarnessRegistry::new();
-                registry.register(HarnessKind::Claude, Arc::new(ClaudeHarness::default()));
+                // The human reads each paragraph as soon as it is written.
+                let claude = ClaudeHarness::new(ClaudeConfig {
+                    include_partial_messages: true,
+                    ..ClaudeConfig::default()
+                });
+                registry.register(HarnessKind::Claude, Arc::new(claude));
                 registry.register(HarnessKind::Codex, Arc::new(CodexHarness::new()));
                 registry.register(
                     HarnessKind::Antigravity,

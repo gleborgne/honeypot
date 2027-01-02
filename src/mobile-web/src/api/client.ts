@@ -1,6 +1,6 @@
 // The routes of the gateway (docs/MOBILE-BUILD.md), typed.
 
-import { type ReadTiming, ask, get, post, setDeviceKey, tell, patience } from './http';
+import { type ReadTiming, ask, get, post, setDeviceKey, startFrom, tell, patience } from './http';
 import type { PushKey } from './types/PushKey';
 import type { PushState } from './types/PushState';
 import type { ImportedTicket } from './types/ImportedTicket';
@@ -159,7 +159,12 @@ export const api = {
   leave: (id: string, body: LeaveBody) => post<LeftView>(`/api/tasks/${enc(id)}/leave`, body),
   thread: (id: string) => get<ThreadView>(`/api/tasks/${enc(id)}/thread`),
   taskMessage: (id: string, body: MessageBody) => post(`/api/tasks/${enc(id)}/messages`, body),
-  agent: (id: string, place: AgentPlace, full = false, timing?: ReadTiming) => get<AgentPageView>(agentPath(id, place) + (full ? '?full=true' : ''), timing),
+  agent: (id: string, place: AgentPlace, full = false, timing?: ReadTiming) => {
+    const path = agentPath(id, place);
+    if (!full) return get<AgentPageView>(path, timing);
+    startFrom(`${path}?full=true`, path);
+    return get<AgentPageView>(`${path}?full=true`, timing);
+  },
   agentMessage: (id: string, place: AgentPlace, body: MessageBody) => post(`${agentPath(id, place)}/messages`, body),
   renameAgent: (id: string, place: AgentPlace, name: string) => post(`${agentPath(id, place)}/name`, { name } satisfies NameBody),
   /** Its harness is asked for its models: it takes its time. */
@@ -261,9 +266,11 @@ export const api = {
   projectPlanned: (id: string) => get<PlannedPage>(`${projectPath(id)}/planned`),
   changeProject: (id: string, body: ProjectChangeBody) => post<ProjectChanged>(`${projectPath(id)}/change`, body),
   createChat: (body: NewChatBody) => post<Created>('/api/chats', body),
-  chat: (id: string, cursor?: string, older = false) => {
-    const query = cursor ? `?cursor=${enc(cursor)}&older=${older}` : '';
-    return get<ChatView & { cursor?: string; reuse?: number }>(`/api/chats/${enc(id)}${query}`);
+  /** From its block number `from`; null: the last ones. `known`: what was asked before. */
+  chat: (id: string, from: number | null = null, known: number | null = null) => {
+    const path = (at: number | null) => `/api/chats/${enc(id)}${at === null ? '' : `?from=${at}`}`;
+    if (from !== known) startFrom(path(from), path(known));
+    return get<ChatView & { start: number }>(path(from));
   },
   chatMessage: (id: string, body: MessageBody) => post(`/api/chats/${enc(id)}/messages`, body),
   chatAnswer: (id: string, request: string, body: AnswerBody) =>

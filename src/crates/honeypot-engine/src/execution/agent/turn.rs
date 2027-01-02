@@ -200,6 +200,8 @@ pub(super) async fn play_turn(
         return Ok(player.failed(format!("cannot send the prompt: {e}")));
     }
     player.begin(opening.outgoing)?;
+    let typing = &ctx.services.typing;
+    let _over = typing.until_over(ctx.id.as_str(), &run.id.to_string());
     let turn = loop {
         if let Some(turn) = player.step().await? {
             break turn;
@@ -231,7 +233,14 @@ impl Player<'_> {
             biased;
             () = self.inbox.news() => self.on_news().await,
             event = self.session.next_event() => match event {
-                Some(event) => self.on_event(event).await,
+                Some(event) => {
+                    let over = crate::typing::ends_message(&event);
+                    let turn = self.on_event(event).await;
+                    if over {
+                        self.typing_over();
+                    }
+                    turn
+                }
                 None => self.gone("the session ended before completing its turn".to_owned()).await,
             },
             () = until(self.held_until), if !self.silence.is_waiting() => {
@@ -259,6 +268,11 @@ impl Player<'_> {
                 }
             }
         }
+    }
+
+    fn typing_over(&self) {
+        let typing = &self.ctx.services.typing;
+        typing.clear(self.ctx.id.as_str(), &self.run.id.to_string());
     }
 
     fn parkable(&self) -> bool {
@@ -540,12 +554,18 @@ impl Player<'_> {
                     })?;
                 }
             }
-            HarnessEvent::MessageDelta { text } => ctx.emit(EngineEvent::Delta {
-                execution: ctx.id.clone(),
-                step: run.step.clone(),
-                agent,
-                text,
-            }),
+            HarnessEvent::MessageDelta { text } => {
+                let last = || ctx.journal.with_state(|state| state.last_seq);
+                let typing = &ctx.services.typing;
+                if let Some(text) = typing.add(ctx.id.as_str(), &agent, &text, last) {
+                    ctx.emit(EngineEvent::Delta {
+                        execution: ctx.id.clone(),
+                        step: run.step.clone(),
+                        agent,
+                        text,
+                    });
+                }
+            }
             HarnessEvent::Message { text } => {
                 ctx.append(ExecutionEvent::AgentMessage {
                     step: run.step.clone(),

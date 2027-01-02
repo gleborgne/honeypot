@@ -103,6 +103,7 @@ pub(super) async fn play(
         Some(opening) => player.next(opening).await?,
         None => None,
     };
+    let _over = ctx.typing.until_over(ctx.spec.chat.as_str(), CHAT_AGENT);
     loop {
         if let Some(end) = end {
             player.flush_context()?;
@@ -127,7 +128,14 @@ impl Player<'_> {
             () = ctx.stop.notified() => Ok(Some(End::Over)),
             () = ctx.inbox.news() => self.on_news().await,
             heard = hear(self.session, busy), if busy || self.listens => match heard {
-                Heard::Event(Some(event)) => self.on_event(event).await,
+                Heard::Event(Some(event)) => {
+                    let over = crate::typing::ends_message(&event);
+                    let end = self.on_event(event).await;
+                    if over {
+                        ctx.typing.clear(ctx.spec.chat.as_str(), CHAT_AGENT);
+                    }
+                    end
+                }
                 Heard::Suggestion(text) => self.suggested(text),
                 Heard::Event(None) => self.gone("the chat session ended during the turn".to_owned()),
             },
@@ -317,7 +325,14 @@ impl Player<'_> {
                     *self.session_id = Some(id);
                 }
             }
-            HarnessEvent::MessageDelta { .. } | HarnessEvent::Plan { .. } => {}
+            HarnessEvent::MessageDelta { text } => {
+                let (chat, project) = (&ctx.spec.chat, &ctx.spec.project);
+                let last = || lock(&ctx.log).next_seq().saturating_sub(1);
+                if (ctx.typing.add(chat.as_str(), &agent, &text, last)).is_some() {
+                    let _ = ctx.typed.send((project.clone(), chat.clone()));
+                }
+            }
+            HarnessEvent::Plan { .. } => {}
             HarnessEvent::Message { text } => ctx.append(ExecutionEvent::AgentMessage {
                 step: step(),
                 agent,

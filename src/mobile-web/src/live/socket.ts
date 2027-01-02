@@ -1,7 +1,9 @@
-// The WebSocket of "something changed, read again". Nothing is replayed: after a cut the screen
-// is read again. A connection silent for a minute is dead.
+// The live connection. The page names the views it shows and the version of each that it holds; the
+// PC sends what changes in them, and says "something changed" for the rest. Nothing is replayed:
+// after a cut the page names what it holds again. A connection silent for a minute is dead.
 
 import type { LiveMessage } from '../api/types/LiveMessage';
+import type { NamedView } from './followed';
 
 export interface SocketLike {
   onopen: (() => void) | null;
@@ -13,6 +15,12 @@ export interface SocketLike {
 
 export interface LiveHandlers {
   changed(): void;
+  /** What is on screen now. */
+  views(): NamedView[];
+  /** A view changed. Gives the version the page holds then. */
+  patched(path: string, base: string, tag: string, patch: unknown): string;
+  /** A view has to be read again. */
+  stale(path: string): void;
   revoked(): void;
   down(): void;
 }
@@ -20,6 +28,8 @@ export interface LiveHandlers {
 /** A first connection that takes longer may have missed something: the PC only looks back so far. */
 export const FIRST_MS = 3000;
 export const SILENCE_MS = 60_000;
+/** One that does not open: a phone that just woke up may have asked before it had a network. */
+export const CONNECT_MS = 10_000;
 export const BACKOFF_MS = [1000, 2000, 4000, 8000, 16_000, 30_000];
 
 export class Live {
@@ -32,6 +42,9 @@ export class Live {
   /** Since when the screens are read while this first connection opens; null: read again. */
   private since: number | null = null;
   private watched: string | undefined;
+  /** What the PC knows of the page: the task, and the version of each view. */
+  private told: { task: string | undefined; views: Map<string, string> } | null = null;
+  private telling = false;
 
   constructor(
     private readonly open: (task?: string) => SocketLike,
@@ -50,11 +63,26 @@ export class Live {
   watch(task?: string): void {
     if (task === this.watched) return;
     this.watched = task;
-    if (this.opened) this.tell();
+    this.sync();
+  }
+
+  /** What is on screen may have changed: says so, once for all that changes together. */
+  sync(): void {
+    if (this.telling || !this.opened) return;
+    this.telling = true;
+    queueMicrotask(() => {
+      this.telling = false;
+      if (this.opened) this.tell();
+    });
   }
 
   private tell(): void {
-    this.socket?.send(JSON.stringify({ watch: this.watched ?? null }));
+    const views = this.handlers.views();
+    const { told } = this;
+    const same = told && told.task === this.watched && told.views.size === views.length && views.every(({ path, tag }) => told.views.get(path) === tag);
+    if (same) return;
+    this.told = { task: this.watched, views: new Map(views.map(({ path, tag }) => [path, tag])) };
+    this.socket?.send(JSON.stringify({ watch: this.watched ?? null, views }));
   }
 
   stop(): void {
@@ -88,12 +116,13 @@ export class Live {
     const asked = this.watched;
     const socket = this.open(asked);
     this.socket = socket;
-    this.heard();
+    this.told = { task: asked, views: new Map() };
+    this.silence = setTimeout(() => this.lost(), CONNECT_MS);
     socket.onopen = () => {
       this.failures = 0;
       this.opened = true;
       this.heard();
-      if (this.watched !== asked) this.tell();
+      this.tell();
       // What changed while there was no connection is not replayed. A first connection that opens
       // while the screens are read misses nothing: the PC says what changed just before it.
       const fresh = this.since !== null && Date.now() - this.since < FIRST_MS;
@@ -108,6 +137,17 @@ export class Live {
         this.handlers.changed();
       }
       if (message?.type === 'changed') this.handlers.changed();
+      if (message?.type === 'view') {
+        const { path, base, tag, patch } = message;
+        const held = this.handlers.patched(path, base, tag, patch);
+        this.told?.views.set(path, held);
+        socket.send(JSON.stringify({ got: { path, tag: held } }));
+      }
+      if (message?.type === 'stale') {
+        // Named again once it is read.
+        this.told?.views.delete(message.path);
+        this.handlers.stale(message.path);
+      }
       if (message?.type === 'revoked') {
         this.stop();
         this.handlers.revoked();

@@ -52,7 +52,7 @@ steps:
 pub(crate) const ANALYST: &str = r#"
 turns:
   - events:
-      - { type: message_delta, text: "secret-delta-text" }
+      - { type: message_delta, text: "secret-delta-text\n\n" }
       - { type: message, text: "Plan written." }
       - { type: tool_call, id: t1, name: write_artifact, input: { name: plan.md, content: "1. Print hello" } }
 "#;
@@ -157,7 +157,7 @@ async fn happy_path_of_a_feature_orchestration() {
     let mut saw_notification = false;
     while let Ok(event) = deltas.try_recv() {
         match event {
-            EngineEvent::Delta { text, .. } if text == "secret-delta-text" => saw_delta = true,
+            EngineEvent::Delta { text, .. } if text == "secret-delta-text\n\n" => saw_delta = true,
             EngineEvent::Notification { .. } => saw_notification = true,
             _ => {}
         }

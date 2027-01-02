@@ -37,7 +37,7 @@ const KEY_PROTOCOL: &str = "key.";
 pub(crate) struct Lang(pub &'static str);
 
 impl Lang {
-    fn of(uri: &http::Uri) -> Self {
+    pub(crate) fn of(uri: &http::Uri) -> Self {
         let asked = uri
             .query()
             .unwrap_or_default()

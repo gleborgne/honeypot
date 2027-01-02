@@ -428,26 +428,37 @@ never builds it: after a change to the page, `npm run build` is enough, then rel
 
 ## Foreground updates and native notification contract
 
-The board, task, task thread and request return an ETag over their authorized
-JSON. A matching If-None-Match returns 304 after the access and view checks.
-The web app keeps up to six validated responses in memory and clears them
-on unpairing. API responses still use no-store. During a full outage, mounted
-readers share one session probe with exponential backoff capped at 30 seconds.
+The network of a phone may be slow, full of holes and paid by the megabyte: nothing the phone already
+holds is sent again.
 
-A paired client can open `/api/events?task=<encoded task id>` while viewing a task.
-On the same connection it says what it shows next: `{"watch": "<task id>"}`, or `null` for
-every task. What changed in the last 5 s is told again then.
-The gateway filters unrelated task changes before sending anything. A `revision`
-message carries an increasing number local to that subscription. Ignore duplicates.
-A global `changed` or a new connection requires re-reading the visible resources.
-Older clients omit the parameter and keep receiving `changed`. No event grants
-access to a resource. Close the socket while hidden.
+- **Every JSON answer to a GET has an `ETag`.** A matching `If-None-Match` gives 304, after the same access
+  and view checks as any read.
+- **Only what changed.** With `X-HP-Patch: 1` beside `If-None-Match`, an answer may be a change instead of
+  the whole: it then carries `X-HP-Patch: <the version it starts from>`. Its format is in
+  `honeypot-api/src/patch.rs`; the cases of `patch-cases.json` are played by both sides. The gateway keeps
+  the last answers in memory (24 MB at most). When it forgot the version, the whole answer comes.
+- **What is long is squeezed** (gzip), the files of the page too.
+- The page keeps its last 24 answers in memory, and clears them on unpairing. `no-store` stays on each one.
+  During a full outage, the readers share one probe of the session, 30 seconds apart at most.
 
-For free chats, retain the cursor and the corresponding blocks together in memory.
-GET /api/chats/{id}?cursor=... sends the new blocks. When `reuse` is present,
-splice the saved blocks at that index, otherwise discard the old blocks.
-Add `older=true` to prepend up to 100 older blocks. Always replace the other fields.
-A changed history or a long gap can reset the window. Drop saved data on revocation.
+On `GET /api/events` the page says what it shows and which version of it it holds:
+`{"watch": "<task id>" | null, "views": [{"path", "tag"}]}`, again each time this changes.
+
+- `{"type":"view", path, base, tag, patch}`: this view changed. The page applies `patch` to the version
+  `base` and answers `{"got": {path, tag}}` with the version it now holds. The next change of that view
+  leaves only then: a slow network gets the last state, not each step to it.
+- `{"type":"stale", path}`: it changed too much, or the version is not known any more: read it over HTTP.
+- `{"type":"revision", revision}`: something changed in what was not named. `changed` says the same to a
+  page that named nothing.
+
+The list of the views that can be named is closed (`live_views.rs` and `live/followed.ts`): the board, a
+request, a task, its thread, the page of an agent, a chat. Each one goes through its own route with the
+phone that asks, so a live connection never gives more than a read does. Close the socket while hidden.
+
+An agent's message is shown paragraph by paragraph while it writes it: a paragraph changes the page of that
+agent and nothing else.
+
+`GET /api/chats/{id}?from=<block>` gives the blocks from that one on, `start` says which one came first.
 
 GET /api/attention is a paired, read-only snapshot for an optional native wake-up.
 It returns only counts, for example `{"requests":2,"chats":1}`. Replace the badge

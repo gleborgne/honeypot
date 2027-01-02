@@ -5,6 +5,8 @@
 //! `-gone`. For the review by an agent: `agent-review-ask`, `-running`, `-done`, `-failed`,
 //! `-nothing`, `-handled`, `-fallback`. For a team: `team-proposal`, `team`, `team-failed`,
 //! `team-supervisor`, `team-versions`, `team-alone`, `team-over`, `team-none`. `HONEYPOT_DEMO_PORT` takes another port than 7431.
+//! `HONEYPOT_DEMO_SERVICE` and `HONEYPOT_DEMO_TOKEN` show a real service instead, for example the
+//! `puppets` of `honeypot-service`.
 //!
 //! Two shortcuts live here and nowhere else, in a layer in front of the real routes: the code
 //! [`CODE`] always opens a window of its own, and the page may come from Vite's dev server.
@@ -20,6 +22,8 @@ use axum::http::header::{CONTENT_LENGTH, ORIGIN};
 use axum::http::{HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
+use honeypot_client::RemoteClient;
+use honeypot_client::http::{HttpClient, ServiceAddress};
 use honeypot_client::mock::{MockAgentReview, MockClient, MockGuide, MockReview, MockTeam};
 use honeypot_core::mobile::{MobileChannel, MobileDevice};
 use honeypot_gate::{DeviceLog, Door};
@@ -74,12 +78,15 @@ async fn main() -> anyhow::Result<()> {
             client.with_review(case.with_context(|| format!("unknown case: {name}"))?)
         };
     }
-    let gateway = Gateway::new(
-        Arc::new(client),
-        Devices::in_memory(),
-        Box::new(Printed),
-        "demo",
-    );
+    let client: Arc<dyn RemoteClient> = match std::env::var("HONEYPOT_DEMO_SERVICE") {
+        Ok(base_url) => Arc::new(HttpClient::new(ServiceAddress {
+            base_url,
+            token: std::env::var("HONEYPOT_DEMO_TOKEN").ok(),
+            token_file: None,
+        })),
+        Err(_) => Arc::new(client),
+    };
+    let gateway = Gateway::new(client, Devices::in_memory(), Box::new(Printed), "demo");
     let shortcuts = Shortcuts {
         gateway: gateway.clone(),
         origin: HeaderValue::from_str(&url)?,

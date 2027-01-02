@@ -13,7 +13,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use honeypot_core::projection::{
-    AccountsInUse, SessionSummary, TranscriptEntry, agent_context, agent_settings,
+    AccountsInUse, SessionSummary, TranscriptEntry, TranscriptItem, agent_context, agent_settings,
     reply_suggestion, sessions,
 };
 use honeypot_core::{
@@ -21,7 +21,7 @@ use honeypot_core::{
     SessionSettings,
 };
 use honeypot_engine::messages::{self, SentMessage, SessionInfo};
-use honeypot_engine::{AtRest, at_rest};
+use honeypot_engine::{AtRest, Typed, at_rest};
 use honeypot_harness::{ImageInput, UserMessage};
 use serde::{Deserialize, Serialize};
 
@@ -174,12 +174,33 @@ struct TranscriptView<'a> {
     #[serde(flatten)]
     runs_with: RunsWith,
     entries: &'a [TranscriptEntry],
+    /// The message it is writing, by finished paragraphs: it follows `entries`, also when those
+    /// are `unchanged`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    typed: Option<TranscriptEntry>,
     #[serde(skip_serializing_if = "Option::is_none")]
     revision: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     unchanged: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     has_older: bool,
+}
+
+/// What an agent is writing, as an entry after the others. `None` once its message is there.
+pub(super) fn being_written(
+    typed: Option<Typed>,
+    entries: &[TranscriptEntry],
+) -> Option<TranscriptEntry> {
+    let typed = typed?;
+    let said = |entry: &TranscriptEntry| {
+        entry.seq > typed.after && matches!(entry.item, TranscriptItem::AgentMessage { .. })
+    };
+    let last = entries.iter().map(|entry| entry.seq).max().unwrap_or(0);
+    (!entries.iter().any(said)).then(|| TranscriptEntry {
+        seq: last.max(typed.after) + 1,
+        ts: typed.at,
+        item: TranscriptItem::AgentMessage { text: typed.text },
+    })
 }
 
 type Events = Vec<EventEnvelope<ExecutionEvent>>;
@@ -249,6 +270,8 @@ pub async fn get_transcript(
         let started = std::time::Instant::now();
         let core = &state.core;
         let id = execution_id(execution);
+        // Before the journal: a message that ends meanwhile is found there.
+        let typed = core.engine.typed(&id, &agent);
         let (events, saved, has_older) = core.transcript.open(core, &id, &agent, query.limit)?;
         let loaded = std::time::Instant::now();
         let rest = LazyCell::new(|| at_rest(&events));
@@ -259,6 +282,7 @@ pub async fn get_transcript(
         let view = TranscriptView {
             conversation: Conversation::from_recorded(core, saved.harness, &saved.recorded),
             runs_with: RunsWith::of(core, &id, &agent, &rest),
+            typed: being_written(typed, &saved.entries),
             entries: if unchanged { &[] } else { &saved.entries },
             revision,
             unchanged,

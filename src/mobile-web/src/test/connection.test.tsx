@@ -4,7 +4,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screenFor } from '../app';
-import { Busy, get, patience, post, Unreachable } from '../api/http';
+import { Busy, get, hurry, patience, post, Unreachable } from '../api/http';
 import { connection } from '../state/connection';
 import { useResource } from '../state/resource';
 import { parseRoute } from '../state/router';
@@ -49,6 +49,18 @@ describe('the connection', () => {
     await expect(get('/api/a')).resolves.toBe('here');
     expect(sent).toHaveLength(2);
     expect(seen).toEqual([]);
+  });
+
+  it('does not wait for its next try once the network is back', async () => {
+    const before = patience.retries;
+    patience.retries = [60_000];
+    let tries = 0;
+    gateway({ 'GET /api/a': () => (++tries === 1 ? 'offline' : 'here') });
+    const read = get('/api/a');
+    await wait(0);
+    hurry();
+    await expect(read).resolves.toBe('here');
+    patience.retries = before;
   });
 
   it('does not come and go when one part of a screen cannot be read', async () => {

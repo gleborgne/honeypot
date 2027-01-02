@@ -36,6 +36,7 @@ mod sync;
 pub mod tasks;
 pub mod tools;
 mod turns;
+mod typing;
 mod unread;
 
 // The parts of the engine that live in their own crate, under their engine names.
@@ -65,4 +66,5 @@ pub use sign_in::SignedOut;
 pub use tasks::{ChatCaller, ChatTaskCall, MemoryCaller, TaskDraft, TaskHost};
 pub use tools::{Caller, EngineTools, ToolError, ToolRequest, ToolResponse};
 pub use turns::is_model_name;
+pub use typing::Typed;
 pub use workspace::WorkspaceMode;

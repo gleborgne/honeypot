@@ -11,8 +11,6 @@ publish.workspace = true
 honeypot-core.workspace = true
 jiff.workspace = true
 serde.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
 
 [lints]

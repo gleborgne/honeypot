@@ -13,8 +13,8 @@ use super::{Core, Frame};
 pub(crate) fn of_engine(core: &Core, event: &EngineEvent) -> Option<Change> {
     let topics: &[Topic] = match event {
         EngineEvent::Journal { envelope, .. } => of_run(&envelope.event),
-        // Text being typed, which the journal says again once it is complete.
-        EngineEvent::Delta { .. } => return None,
+        // A paragraph, which the journal says again once the message is complete.
+        EngineEvent::Delta { .. } => &[Topic::Typed],
         EngineEvent::Notification { .. } | EngineEvent::TaskProposed { .. } => &[Topic::Work],
         // The service writes the rule in the root folder.
         EngineEvent::PermissionLearned { .. } => &[Topic::Everything],
@@ -105,6 +105,10 @@ pub(crate) fn of_frame(frame: &Frame) -> Option<Change> {
         Frame::ChatEvent { project, .. } => Change {
             project: Some(project.clone()),
             ..Change::of(&[Topic::Chats])
+        },
+        Frame::ChatTyped { project, .. } => Change {
+            project: Some(project.clone()),
+            ..Change::of(&[Topic::Typed])
         },
         Frame::ProjectSheetChanged { project } => Change {
             project: Some(project.clone()),

@@ -105,7 +105,8 @@ fn about(key: &Key) -> About<'_> {
         Key::SignIn(_) => all(&[T::Accounts]),
         Key::Concierge => all(&[T::Concierge]),
         Key::Visit => all(&[T::Visit, T::Read]),
-        Key::Chats(_) | Key::Chat(_) => all(&[T::Chats]),
+        Key::Chats(_) => all(&[T::Chats]),
+        Key::Chat(_) => all(&[T::Chats, T::Typed]),
         // Changed by the root folder only, which touches everything.
         Key::Groups
         | Key::Orchestrations
@@ -167,7 +168,9 @@ fn about(key: &Key) -> About<'_> {
             SheetKey::Conversation(_) => all(&[T::Work, T::Sheet, T::Chats]),
         },
         Key::Log(run) | Key::Sessions(run) => in_run(run, &[T::Talk, T::Work, T::Accounts]),
-        Key::Transcript(run, _) | Key::Recent(run, ..) => in_run(run, &[T::Talk, T::Work]),
+        Key::Transcript(run, _) | Key::Recent(run, ..) => {
+            in_run(run, &[T::Talk, T::Typed, T::Work])
+        }
         Key::Diff(run) => in_run(run, &[T::Files]),
     }
 }

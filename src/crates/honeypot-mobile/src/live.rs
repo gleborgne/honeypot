@@ -1,5 +1,6 @@
-//! The live updates: "something changed, read the screen again". Never what changed: the phone
-//! reads it through the routes, which check it.
+//! The live updates. The phone says which views its screen shows and which version of each it
+//! holds; it is sent what changes in them, and only that (`live_views`). What it does not name is
+//! told as "something changed, read it again".
 
 use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -9,14 +10,16 @@ use std::time::{Duration, Instant};
 use axum::extract::ws::{Message, WebSocket};
 use honeypot_api::changes::Topic;
 use honeypot_client::ServiceEvent;
+use honeypot_core::mobile::MobileDevice;
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::watch;
 use tokio::time::MissedTickBehavior;
 
 use crate::connections::closed;
 use crate::dto::LiveMessage;
-use crate::gateway::{CLOSING, Gateway, Inner};
+use crate::gateway::{CLOSING, Inner};
+use crate::live_views::{Named, Views};
+use crate::routes::Phone;
 
 pub(crate) const BUFFER: usize = 64;
 /// The phone takes a minute of silence for a dead connection.
@@ -50,19 +53,29 @@ pub(crate) struct Scope {
     /// Every screen: nobody knows better.
     all: bool,
     tasks: Vec<String>,
+    /// The tasks, or a free chat (`None`), whose agent only finished a paragraph.
+    typed: Vec<Option<String>>,
 }
 
 impl Scope {
     fn all() -> Self {
         Self {
             all: true,
-            tasks: Vec::new(),
+            ..Self::default()
         }
     }
 
     /// Whether a phone that shows this task, or the others (`None`), reads again.
     fn concerns(&self, task: Option<&String>) -> bool {
         self.all || task.is_none_or(|id| self.tasks.contains(id))
+    }
+
+    fn is_empty(&self) -> bool {
+        !self.all && self.tasks.is_empty()
+    }
+
+    fn types(&self, task: Option<&String>) -> bool {
+        self.typed.iter().any(|typed| typed.as_ref() == task)
     }
 }
 
@@ -84,10 +97,18 @@ impl Lately {
     }
 }
 
-/// What the page says: the task it shows now, if it shows one.
+/// What the page says.
 #[derive(Deserialize)]
-struct Watch {
-    watch: Option<String>,
+#[serde(untagged)]
+enum Heard {
+    /// It has what was sent for this view, and can be sent the next change.
+    Got { got: Named },
+    /// The task it shows now, if it shows one, and the views it holds. An older page names none.
+    Watch {
+        watch: Option<String>,
+        #[serde(default)]
+        views: Vec<Named>,
+    },
 }
 
 /// Follows the events of the service on a thread of its own, for as long as the gateway lives.
@@ -130,6 +151,13 @@ fn batch(events: impl Iterator<Item = ServiceEvent>) -> Signal {
         let ServiceEvent::Touched(change) = event else {
             return Signal::Changed(Scope::all());
         };
+        if change.topics == [Topic::Typed] {
+            let task = change.task.map(|id| id.to_string());
+            if !scope.typed.contains(&task) {
+                scope.typed.push(task);
+            }
+            continue;
+        }
         let Some(id) = &change.task else {
             // The page of a task tells it was opened: reading it again for that would be for
             // nothing. Any other change without a task may concern it.
@@ -170,14 +198,13 @@ fn next(events: &Receiver<ServiceEvent>, told: Option<Instant>) -> Option<Option
 /// nothing does not hold a door that closes.
 pub(crate) async fn stream(
     socket: WebSocket,
-    gateway: Gateway,
-    device: String,
+    phone: Phone,
+    device: MobileDevice,
     task: Option<String>,
-    closing: watch::Receiver<bool>,
 ) {
-    let mut end = closing.clone();
+    let mut end = phone.closing.clone();
     tokio::select! {
-        () = listen(socket, gateway, device, task, closing) => {}
+        () = listen(socket, phone, device, task) => {}
         () = async {
             closed(&mut end).await;
             tokio::time::sleep(CLOSING).await;
@@ -185,77 +212,115 @@ pub(crate) async fn stream(
     }
 }
 
+/// When a phone is told of a change.
+#[derive(Default)]
+struct Due {
+    /// Anything in what it follows.
+    change: Option<tokio::time::Instant>,
+    /// Only a paragraph: nothing but the page of that agent shows it.
+    typed: bool,
+}
+
 async fn listen(
     mut socket: WebSocket,
-    gateway: Gateway,
-    device: String,
+    phone: Phone,
+    device: MobileDevice,
     mut task: Option<String>,
-    mut closing: watch::Receiver<bool>,
 ) {
-    let _listens = gateway.0.push.listens(&device);
+    let (gateway, mut closing) = (phone.gateway.clone(), phone.closing.clone());
+    let _listens = gateway.0.push.listens(&device.id);
     let mut revision = 0u32;
     let mut signals = gateway.0.live.subscribe();
-    // When the phone is told that something changed: a phone that follows every task waits a bit.
-    let mut due = gateway
-        .0
-        .lately
-        .concerns(task.as_ref())
-        .then(tokio::time::Instant::now);
+    let mut views = Views::new(&phone, &device);
+    let now = tokio::time::Instant::now;
+    let mut due = Due {
+        change: gateway.0.lately.concerns(task.as_ref()).then(now),
+        typed: false,
+    };
     let mut told: Option<tokio::time::Instant> = None;
     // The phone was checked before the subscription: a revocation in between was not heard.
-    let mut known = gateway.0.devices.contains(&device);
+    let mut known = gateway.0.devices.contains(&device.id);
     let mut ping = tokio::time::interval(PING);
     ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
     while known {
         let message = tokio::select! {
             signal = signals.recv() => match signal {
                 Ok(Signal::Changed(scope)) => {
-                    if scope.concerns(task.as_ref()) {
-                        let now = tokio::time::Instant::now();
-                        let rest = told.filter(|_| task.is_none()).map(|told| told + BOARD_APART);
-                        due.get_or_insert(rest.map_or(now, |rest| rest.max(now)));
+                    due.typed |= scope.types(task.as_ref()) && views.show_a_conversation();
+                    // The page of a chat shows nothing of the tasks.
+                    let concerned = match views.show_only_a_chat() {
+                        true => scope.all,
+                        false => !scope.is_empty() && scope.concerns(task.as_ref()),
+                    };
+                    if concerned {
+                        // A phone that follows every task waits a bit.
+                        let all = task.is_none() && !views.show_only_a_chat();
+                        let rest = told.filter(|_| all).map(|told| told + BOARD_APART);
+                        due.change.get_or_insert(rest.map_or(now(), |rest| rest.max(now())));
                     }
                     continue;
                 },
-                Ok(Signal::Revoked(id)) if id == device => {
+                Ok(Signal::Revoked(id)) if id == device.id => {
                     known = false;
                     continue;
                 }
                 Ok(Signal::Revoked(_)) => continue,
                 // Some were missed, a revocation maybe.
                 Err(RecvError::Lagged(_)) => {
-                    known = gateway.0.devices.contains(&device);
-                    LiveMessage::Changed
+                    known = gateway.0.devices.contains(&device.id);
+                    due.change = Some(now());
+                    continue;
                 }
                 Err(RecvError::Closed) => return,
             },
-            () = tokio::time::sleep_until(due.unwrap_or_else(tokio::time::Instant::now)),
-                if due.is_some() =>
-            {
-                due = None;
-                told = Some(tokio::time::Instant::now());
-                if task.is_some() {
-                    revision = revision.wrapping_add(1);
-                    LiveMessage::Revision { revision }
-                } else {
-                    LiveMessage::Changed
+            () = std::future::ready(()), if due.typed => {
+                due.typed = false;
+                for message in views.changed(true).await {
+                    if !say(&mut socket, &message).await {
+                        return;
+                    }
+                }
+                continue;
+            }
+            () = tokio::time::sleep_until(due.change.unwrap_or_else(now)), if due.change.is_some() => {
+                due = Due::default();
+                told = Some(now());
+                for message in views.changed(false).await {
+                    if !say(&mut socket, &message).await {
+                        return;
+                    }
+                }
+                revision = revision.wrapping_add(1);
+                match task.is_some() || !views.is_empty() {
+                    true => LiveMessage::Revision { revision },
+                    false => LiveMessage::Changed,
                 }
             }
             _ = ping.tick() => LiveMessage::Ping,
             heard = socket.recv() => match heard {
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return,
                 Some(Ok(Message::Text(text))) => {
-                    if let Ok(now) = serde_json::from_str::<Watch>(&text) {
-                        task = now.watch;
-                        due = (gateway.0.lately.concerns(task.as_ref()))
-                            .then(tokio::time::Instant::now);
+                    match serde_json::from_str::<Heard>(&text) {
+                        Ok(Heard::Got { got }) => views.got(got),
+                        Ok(Heard::Watch { watch, views: shown }) => {
+                            let moved = task != watch;
+                            task = watch;
+                            let lately = gateway.0.lately.concerns(task.as_ref());
+                            views.show(shown, lately);
+                            if moved {
+                                due.change = lately.then(now);
+                            }
+                        }
+                        Err(_) => {}
                     }
+                    due.typed |= views.wait();
                     continue;
                 }
                 Some(Ok(_)) => continue,
             },
             () = closed(&mut closing) => return close(socket).await,
         };
+        // It may have been revoked while its views were worked out.
         if !say(&mut socket, &message).await {
             return;
         }
@@ -316,6 +381,28 @@ mod tests {
         assert!(visit.concerns(None), "the Board says what is new");
         let read = Change::of(&[Topic::Visit, Topic::Read]);
         assert!(changed(ServiceEvent::Touched(read)).concerns(Some(&a)));
+    }
+
+    #[test]
+    fn a_paragraph_only_concerns_the_page_of_its_agent() {
+        let (a, b) = (String::from("a"), String::from("b"));
+        let typed = ServiceEvent::Touched(Change::in_task("a".into(), &[Topic::Typed]));
+        let scope = changed(typed);
+        assert!(scope.types(Some(&a)) && !scope.types(Some(&b)) && !scope.types(None));
+        assert!(scope.is_empty() && !scope.concerns(Some(&a)));
+        let chat = changed(ServiceEvent::Touched(Change::of(&[Topic::Typed])));
+        assert!(chat.types(None) && !chat.types(Some(&a)) && !chat.all);
+    }
+
+    #[test]
+    fn a_page_says_what_it_shows_and_what_it_got() {
+        let heard = |text| serde_json::from_str::<Heard>(text).expect(text);
+        let old = heard(r#"{"watch":null}"#);
+        assert!(matches!(old, Heard::Watch { watch: None, views } if views.is_empty()));
+        let shows = r#"{"watch":"a","views":[{"path":"/api/board","tag":"x"}]}"#;
+        assert!(matches!(heard(shows), Heard::Watch { views, .. } if views.len() == 1));
+        let got = heard(r#"{"got":{"path":"/api/board","tag":"x"}}"#);
+        assert!(matches!(got, Heard::Got { .. }));
     }
 
     /// A message of an agent falls between the reading of the page and its subscription.

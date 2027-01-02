@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { api } from './api/client';
-import { Busy, deviceKey, Unreachable } from './api/http';
+import { Busy, deviceKey, hurry, Unreachable } from './api/http';
 import { useWords } from './i18n/strings';
 import { Live, type SocketLike } from './live/socket';
 import { markPaired, markUnpaired, pairing, wasPaired } from './state/connection';
@@ -12,7 +12,7 @@ import { forgetPointWords } from './state/points-done';
 import { forgetTicks } from './state/remark-ticks';
 import { forgetRequests } from './state/request-memory';
 import { forgetReviews } from './state/review-message';
-import { changed, expire, forgetData, invalidate, refresh } from './state/resource';
+import { changed, expire, forgetData, invalidate, named, patched, refresh, stale, whenNamed } from './state/resource';
 import { readTask } from './state/last-task';
 import { chooseProject } from './state/project';
 import { tell } from './state/told';
@@ -82,6 +82,9 @@ function useLive(active: boolean, task?: string): void {
         clearTimeout(pending);
         changed();
       },
+      views: named,
+      patched,
+      stale,
       revoked: () => {
         // Another tab paired again since: listen with the new key.
         if (deviceKey() === used) markUnpaired();
@@ -95,6 +98,7 @@ function useLive(active: boolean, task?: string): void {
       },
     });
     live.watch(shown.current);
+    whenNamed(() => live.sync());
     follows.current = live;
     if (document.visibilityState === 'visible') live.start(true);
     const back = () => {
@@ -104,17 +108,20 @@ function useLive(active: boolean, task?: string): void {
         live.stop();
         return;
       }
-      // Opening the socket schedules a single catch-up. Fall back if it hangs.
+      // The screen is read at once, and the live connection opens at the same time: it compares
+      // what the page holds with what is there then, so nothing that changed meanwhile is missed.
       disconnected = false;
-      pending = setTimeout(refresh, 1500);
+      hurry();
+      refresh();
       live.stop();
-      live.start();
+      live.start(true);
     };
     document.addEventListener('visibilitychange', back);
     addEventListener('online', back);
     return () => {
       clearTimeout(pending);
       follows.current = null;
+      whenNamed(() => {});
       live.stop();
       document.removeEventListener('visibilitychange', back);
       removeEventListener('online', back);

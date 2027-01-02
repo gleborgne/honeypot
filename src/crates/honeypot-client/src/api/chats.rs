@@ -140,6 +140,9 @@ pub struct ApiTranscript {
     pub live: Option<ApiLive>,
     #[serde(default)]
     pub entries: Vec<Value>,
+    /// The message it is writing, after the others.
+    #[serde(default)]
+    pub typed: Option<Value>,
 }
 
 /// Transcript entries; an entry of a kind this app does not know (a newer service) is skipped.
@@ -155,6 +158,7 @@ pub fn agent_transcript(transcript: ApiTranscript) -> AgentTranscript {
         entries: transcript
             .entries
             .into_iter()
+            .chain(transcript.typed)
             .filter_map(|entry| serde_json::from_value(entry).ok())
             .collect(),
         agent: transcript.agent,

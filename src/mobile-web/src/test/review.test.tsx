@@ -376,7 +376,7 @@ describe('reading', () => {
   it('reads again as soon as the first socket is open', () => {
     const socket: SocketLike = { onopen: null, onmessage: null, onclose: null, send: vi.fn(), close: vi.fn() };
     const changed = vi.fn();
-    const live = new Live(() => socket, { changed, revoked: vi.fn(), down: vi.fn() });
+    const live = new Live(() => socket, { changed, views: () => [], patched: () => '', stale: vi.fn(), revoked: vi.fn(), down: vi.fn() });
     live.start();
     socket.onopen?.();
     expect(changed).toHaveBeenCalledOnce();

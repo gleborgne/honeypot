@@ -1,7 +1,8 @@
 //! What the engine broadcasts to live subscribers (UI, API, WebSocket).
 //!
 //! Durable events are journaled first, then broadcast as [`EngineEvent::Journal`].
-//! Streaming deltas only ever travel through this channel: they never reach a journal.
+//! The text being written only ever travels through this channel, by paragraph: it never
+//! reaches a journal.
 
 use honeypot_config::model::PermissionPolicy;
 use honeypot_core::{EventEnvelope, ExecutionEvent, ExecutionId, LearnScope, StepId};
@@ -21,7 +22,8 @@ pub enum EngineEvent {
         execution: ExecutionId,
         envelope: EventEnvelope<ExecutionEvent>,
     },
-    /// A chunk of text being typed by an agent (ephemeral).
+    /// The paragraphs an agent just finished of the message it is writing (ephemeral, not
+    /// journaled). `Engine::typed` gives all those of the message.
     Delta {
         execution: ExecutionId,
         step: StepId,

@@ -24,6 +24,8 @@ pub struct Change {
 pub enum Topic {
     /// What the agents say, call and are doing.
     Talk,
+    /// The paragraphs of a message an agent is still writing: only its own page shows them.
+    Typed,
     /// Anything else in a task or its runs: status, requests, documents, points, settings.
     Work,
     /// The files of a task, or the Git state of its folders.
