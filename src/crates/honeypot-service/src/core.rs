@@ -10,6 +10,7 @@ use honeypot_core::projection::ThreadEntry;
 use honeypot_core::{ChatId, ExecutionId, GlobalState, ProjectId, TaskBoard, TaskId};
 use honeypot_engine::{Engine, GitHost};
 use honeypot_store::{DataLayout, StallAlertSettings, VisitStore};
+use honeypot_trace::Tracer;
 use tokio::sync::{broadcast, watch};
 
 use crate::accounts::Accounts;
@@ -62,6 +63,7 @@ pub struct Core {
     /// The one of the engine: asked before a run starts what it could never do.
     pub(crate) git_host: Arc<dyn GitHost>,
     pub(crate) tickets: Arc<dyn honeypot_workspace::tickets::TicketReader>,
+    pub(crate) tracer: Tracer,
     policy: SnapshotPolicy,
     catalog: RwLock<Arc<Catalog>>,
     global: Mutex<Journal<GlobalState>>,

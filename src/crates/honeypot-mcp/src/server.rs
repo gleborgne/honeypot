@@ -251,19 +251,27 @@ fn initialize_result(params: &Value) -> Value {
 }
 
 fn list_result(state: &AppState, caller: &CallerIdentity) -> Value {
-    let tools: Vec<Value> = state
-        .tools
+    json!({ "tools": described(&state.tools, caller.role, &caller.hidden) })
+}
+
+/// Size of the tools as they are described to a session, in bytes.
+pub fn tools_bytes(role: Role, hidden: &[String]) -> usize {
+    let tools = described(&tools::catalogue(), role, hidden);
+    Value::from(tools).to_string().len()
+}
+
+fn described(tools: &[ToolSpec], role: Role, hidden: &[String]) -> Vec<Value> {
+    tools
         .iter()
-        .filter(|t| t.visible_to(caller.role) && !caller.hidden.iter().any(|h| h == t.name))
+        .filter(|t| t.visible_to(role) && !hidden.iter().any(|h| h == t.name))
         .map(|t| {
             json!({
                 "name": t.name,
                 "description": t.description,
-                "inputSchema": schema_for(t.name, &json!(t.input_schema), &caller.hidden),
+                "inputSchema": schema_for(t.name, &json!(t.input_schema), hidden),
             })
         })
-        .collect();
-    json!({ "tools": tools })
+        .collect()
 }
 
 /// The schema of a tool without the arguments hidden from the session (`tool.argument`), nor

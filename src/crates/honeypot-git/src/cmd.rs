@@ -2,7 +2,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::error::{GitError, Result};
@@ -135,6 +135,7 @@ impl Git {
         #[cfg(test)]
         started::note(&self);
         let _forgets = self.forgets();
+        let _timed = Timed::start(&self);
         let mut child = self.cmd.spawn().map_err(GitError::GitNotFound)?;
         if let Some(data) = self.stdin.take()
             && let Some(mut stdin) = child.stdin.take()
@@ -159,6 +160,7 @@ impl Git {
         #[cfg(test)]
         started::note(&self);
         let _forgets = self.forgets();
+        let _timed = Timed::start(&self);
         let mut child = self.cmd.spawn().map_err(GitError::GitNotFound)?;
         let input = self.stdin.take().unwrap_or_default();
         if let Some(mut stdin) = child.stdin.take() {
@@ -212,6 +214,32 @@ impl Git {
     pub(crate) fn text(self) -> Result<String> {
         let out = self.run()?;
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
+}
+
+type Observer = Box<dyn Fn(&str, Duration) + Send + Sync>;
+
+static OBSERVER: OnceLock<Observer> = OnceLock::new();
+
+/// `observer` is told the name of each command of git of this process, and how long it took, from
+/// now on. Only the first one is kept.
+pub fn observe(observer: impl Fn(&str, Duration) + Send + Sync + 'static) {
+    let _ = OBSERVER.set(Box::new(observer));
+}
+
+/// A command that runs, when somebody observes them.
+struct Timed(String, Instant, &'static Observer);
+
+impl Timed {
+    fn start(git: &Git) -> Option<Self> {
+        let observer = OBSERVER.get()?;
+        Some(Self(git.name().to_owned(), Instant::now(), observer))
+    }
+}
+
+impl Drop for Timed {
+    fn drop(&mut self) {
+        (self.2)(&self.0, self.1.elapsed());
     }
 }
 

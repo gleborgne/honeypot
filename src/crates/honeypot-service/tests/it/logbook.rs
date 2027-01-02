@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 mod named;
 mod orphans;
 mod shell;
+mod traces;
 
 const LEAD: &str = "name: lead\nharness: fake\ninstructions: You lead the work.\n";
 const CONCIERGE: &str =

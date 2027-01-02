@@ -15,14 +15,18 @@ mod silence;
 mod steps;
 mod suggestion;
 mod toolset;
+mod traced;
 mod turn;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use honeypot_config::resolve::ResolvedAgent;
 use honeypot_core::{ExecutionEvent, ExecutionStatus, HarnessKind, SessionControls, StepId};
+use honeypot_trace::Cause;
 
 use crate::accounts::Working;
 use crate::error::EngineError;
@@ -97,9 +101,26 @@ pub(crate) struct Trace {
     error: Mutex<Option<String>>,
     /// Its last message before a talk.
     report: Mutex<Option<String>>,
+    /// Why its next turn starts, for the performance traces.
+    causes: Mutex<BTreeSet<Cause>>,
+    /// How long what its parent asked for is, in bytes.
+    asked_bytes: usize,
+    /// How long it waited for the slot of its next session.
+    queued: Mutex<Duration>,
 }
 
 impl Trace {
+    pub fn asked(asked_bytes: usize) -> Self {
+        Self {
+            asked_bytes,
+            ..Self::default()
+        }
+    }
+
+    fn because(&self, cause: Cause) {
+        lock(&self.causes).insert(cause);
+    }
+
     pub fn last_session(&self) -> (Option<String>, Option<QuotaKey>) {
         (lock(&self.session).clone(), lock(&self.account).clone())
     }

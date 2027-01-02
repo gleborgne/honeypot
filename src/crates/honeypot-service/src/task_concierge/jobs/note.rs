@@ -6,6 +6,7 @@ use honeypot_core::batch::{BatchFacts, BatchId, BatchNote, words};
 use honeypot_core::concierge::SmallJob;
 use honeypot_core::projection::NoteRecord;
 use honeypot_core::{Actor, BatchNoted, TaskEvent, TaskId};
+use honeypot_trace::NoteEnd;
 use serde::Deserialize;
 
 use super::{Ask, Unavailable, ask, reading, reason_now};
@@ -15,6 +16,7 @@ use crate::core::{Core, Frame};
 use crate::error::{ApiError, ApiResult};
 use crate::task_concierge::checked::{Ground, log};
 use crate::task_concierge::extract::{Extract, REQUEST};
+use crate::traced::NoteTrace;
 
 const SYSTEM: &str = "\
 You keep the logbook of a coding task for the person who gave it. One batch of work just ended: \
@@ -135,6 +137,7 @@ struct Source {
 /// A batch was written in the logbook: its note comes later, if it comes. Needs the runtime.
 pub(crate) fn batch_closed(core: &Arc<Core>, task: &TaskId, batch: BatchId) {
     if let Some(why) = reason_now(core, Some(task)) {
+        NoteTrace::start(core, task, &batch, false).ends(NoteEnd::None(why.code().to_owned()));
         tracing::debug!(%task, %batch, reason = why.code(), "no note for this batch");
         return;
     }
@@ -195,6 +198,23 @@ pub(crate) async fn write(
     by_hand: ByHand,
     background: bool,
 ) -> ApiResult<()> {
+    let mut trace = NoteTrace::start(core, task, batch, !background);
+    let written = try_write(core, task, batch, by_hand, background, &mut trace).await;
+    trace.ends(match &written {
+        Ok(()) => NoteEnd::Saved,
+        Err(e) => NoteEnd::None(e.reason().to_owned()),
+    });
+    written
+}
+
+async fn try_write(
+    core: &Arc<Core>,
+    task: &TaskId,
+    batch: &BatchId,
+    by_hand: ByHand,
+    background: bool,
+    trace: &mut NoteTrace,
+) -> ApiResult<()> {
     // Before the journals are read: this text must not even be prepared.
     if let Some(why) = reason_now(core, Some(task)) {
         return Err(why.into());
@@ -204,6 +224,7 @@ pub(crate) async fn write(
         let (core, task, batch) = (Arc::clone(core), task.clone(), batch.clone());
         reading(move || source(&core, &task, &batch)).await?
     };
+    trace.source_bytes = Some(source.extract.len() as u64);
     // Checked on the note [`save`] compares with, and not on an earlier reading: what the human
     // writes from now on is another note.
     if by_hand.forbids(source.before.as_ref()) {
@@ -248,6 +269,7 @@ pub(crate) async fn write(
     let first = note.done.first().cloned();
     let note = ground.note(note, source.asks, &mut refused);
     log("note of a batch", &refused);
+    trace.refused_lines = u32::try_from(refused.len()).unwrap_or(u32::MAX);
     let mut note = note.ok_or(Unavailable::Unusable)?;
     if let Some(first) = first.filter(|s| note.done.first() == Some(s)) {
         note.focus = focus(answer.focus, &source.facts, &source.extract, &first);

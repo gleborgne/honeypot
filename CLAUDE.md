@@ -16,6 +16,7 @@ The Rust code lives in `src/` (Cargo workspace). Run every Cargo command from `s
 | `honeypot-core` | Domain types: ids, statuses, events, harness kinds. No I/O. |
 | `honeypot-config` | YAML root folder loading, validation, JSON schemas. |
 | `honeypot-store` | Data folder layout, append-only JSONL event journals. |
+| `honeypot-trace` | Performance traces of a debug build: bounded files of their own, never in the journals. No text of the person in them. |
 | `honeypot-git` | Git plumbing through the git CLI: checkpoints, worktrees, branches. |
 | `honeypot-process` | Supervised child processes: no orphan process. |
 | `honeypot-harness` | Harness contract (ACP-inspired) + fake harness for tests. |

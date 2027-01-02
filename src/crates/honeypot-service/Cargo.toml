@@ -25,6 +25,7 @@ honeypot-harness.workspace = true
 honeypot-i18n.workspace = true
 honeypot-process.workspace = true
 honeypot-store.workspace = true
+honeypot-trace.workspace = true
 honeypot-workspace.workspace = true
 if-addrs.workspace = true
 jiff.workspace = true

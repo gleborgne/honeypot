@@ -63,6 +63,7 @@ pub(super) async fn serve(
     port: u16,
     root: Option<PathBuf>,
     fake: Option<String>,
+    traces: bool,
 ) -> anyhow::Result<()> {
     // The log of the service, only for who asks for it: `RUST_LOG=info`.
     if let Ok(filter) = EnvFilter::try_from_default_env() {
@@ -76,6 +77,7 @@ pub(super) async fn serve(
     };
     let mut config = ServiceConfig::new(layout.clone(), root);
     config.root_source = source;
+    config.traces = traces;
     config.addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     config.mobile = MobileSetup::with_gates(PhoneGates);
     if let Some(fake) = fake {

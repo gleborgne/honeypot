@@ -184,6 +184,7 @@ fn try_close(
     main: &ExecutionId,
     look: bool,
 ) -> ApiResult<Option<BatchId>> {
+    let began = std::time::Instant::now();
     let runtime = core.task(task)?;
     // Not worth reading the journals while an agent works: its end makes another event.
     let family = family_of(&runtime, main);
@@ -240,6 +241,7 @@ fn try_close(
     for mut batch in found {
         batch.number = runtime.read(TaskState::next_batch_number);
         last = Some(batch.batch.clone());
+        crate::traced::batch(&core.tracer, task, &batch, began.elapsed());
         core.append_task(task, TaskEvent::BatchClosed(Box::new(batch)))?;
     }
     Ok(last)

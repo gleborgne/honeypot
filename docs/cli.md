@@ -47,10 +47,12 @@ These commands work even when the service is stopped.
 honeypot init "$HOME/HoneyPot"             # create a new configuration
 honeypot validate --root "$HOME/HoneyPot"  # check it
 honeypot paths                             # locate the data folder
+honeypot traces                            # where the time and the tokens went
 ```
 
 The CLI supports `HONEYPOT_ROOT`, `HONEYPOT_DATA_DIR`, `HONEYPOT_PORT` and
-`HONEYPOT_LANG`. The standalone `honeypot-service` binary reads `RUST_LOG` for log filtering.
+`HONEYPOT_LANG`. `HONEYPOT_TRACES` turns the [performance traces](development.md#measure-a-run) on or off.
+The standalone `honeypot-service` binary reads `RUST_LOG` for log filtering.
 
 ## Desktop options
 

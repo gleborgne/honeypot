@@ -21,5 +21,5 @@ pub use config::{
     claude_mcp_config, claude_mcp_config_env,
 };
 pub use identity::{CallerIdentity, Role, SessionRegistry, SessionToken};
-pub use server::{McpServer, McpServerHandle, ServerError, router};
+pub use server::{McpServer, McpServerHandle, ServerError, router, tools_bytes};
 pub use tools::{ToolSpec, catalogue};

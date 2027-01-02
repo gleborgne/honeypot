@@ -336,6 +336,7 @@ pub(crate) fn run_sub_agent(
     let (crew, depth) = ctx
         .with_agent(&registered.id, |e| (Arc::clone(&e.crew), e.depth))
         .unwrap_or_default();
+    let trace = Trace::asked(prompt.len());
     let prompt = format!("{}\n\n{}", prompt.trim_end(), hand_back::ASK);
     let mut run = AgentRun {
         workdir: registered.workdir,
@@ -359,7 +360,7 @@ pub(crate) fn run_sub_agent(
         restart,
         heard: AtomicBool::new(false),
         epilogue: false,
-        trace: Trace::default(),
+        trace,
     };
     tokio::spawn(async move {
         let outcome = planned::play_seat(&ctx, &mut run).await;

@@ -6,6 +6,7 @@ use honeypot_core::{
     PlanStep, ProjectId, TaskBoard, TaskEvent, TaskId, TaskState,
 };
 use honeypot_store::TaskLayout;
+use honeypot_trace::Family;
 use std::sync::{Arc, Mutex};
 
 use super::{Core, Frame, Journal, lock};
@@ -218,8 +219,13 @@ impl Core {
                     format!("task {id} is being deleted"),
                 ));
             }
-            journal.append(event)?
+            let began = std::time::Instant::now();
+            let envelope = journal.append(event)?;
+            self.tracer
+                .call(Family::Journal, "task", began.elapsed(), 0);
+            envelope
         };
+        crate::traced::task_event(&self.tracer, id, &envelope.event);
         if matches!(envelope.event, TaskEvent::TaskClosed) {
             self.recent.forget(&runtime.folder.runs());
             lock(&self.threads).remove(&runtime.folder.events());
